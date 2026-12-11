@@ -529,6 +529,11 @@ impl<S: ElementSpec + ?Sized> Element<S> {
     pub fn erase(&self) -> Element {
         Element::from_inner(self.inner.clone())
     }
+
+    /// Returns true if `self` and `other` are handles to the same element.
+    pub fn ptr_eq<T: ElementSpec + ?Sized>(&self, other: &Element<T>) -> bool {
+        std::rc::Rc::ptr_eq(&self.inner, &other.inner)
+    }
 }
 
 /// Convenience struct that gathers all the information about the branches of an [`Element`].
@@ -942,14 +947,16 @@ impl Network {
     }
 
     /// Adds an element to the network.
-    pub fn add_element<S: ElementSpec>(&mut self, element: Element<S>) -> Result<Element<S>, String> {
-        let existing = self.elements.entry(element.borrow().uid().to_string());
+    pub fn add_element<S: ElementSpec + ?Sized>(&mut self, element: Element<S>) -> Result<Element<S>, String> {
+        let erased = element.erase();
+        let uid = erased.borrow().uid().to_string();
+        let existing = self.elements.entry(uid);
         match existing {
-            Entry::Occupied(_entry) => {
-                Err(format!("Element {} already exists", element.borrow().uid()))
+            Entry::Occupied(entry) => {
+                Err(format!("Element {} already exists", entry.key()))
             },
             Entry::Vacant(entry) => {
-                entry.insert(element.erase());
+                entry.insert(erased);
                 Ok(element.clone())
             }
         }

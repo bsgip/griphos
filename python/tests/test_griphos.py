@@ -90,3 +90,21 @@ def test_network():
     results = gr.solve_network(netw, "nodal_rect")
     assert results.statuses[0].status.flags & gr.SUCCESS != 0
     assert results.statuses[0].status.flags & gr.FAILURE == 0
+
+
+def test_add_bus_and_element():
+    netw = gr.Network()
+    an = [gr.Phase.A, gr.Phase.N]
+    b = gr.Bus("bus", an, 230.0)
+    assert netw.add_bus(b) is b
+    b.vs = [complex(200.0, 0.0), 0j]
+    assert netw.bus("bus").vs == b.vs
+    assert netw.bus("bus") == b
+    assert hash(netw.bus("bus")) == hash(b)
+
+    ld = gr.Load.new_wye("load", [nd_id("bus", p) for p in an], None, None, [gr.C_ONE], True)
+    assert netw.add_element(ld) is ld
+    assert isinstance(netw.element("load"), gr.Load)
+    assert netw.element("load") == ld
+    assert hash(netw.element("load")) == hash(ld)
+    assert gr.Load.new_wye("load", [nd_id("bus", p) for p in an], None, None, [gr.C_ONE], True) != ld

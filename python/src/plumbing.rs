@@ -172,7 +172,7 @@ macro_rules! element_subclass {
         impl $name {
             fn from_typed(elem: gr::Element<$spec>) -> Self { Self { elem } }
 
-            fn try_from_elem(elem: &gr::Element) -> Option<Self> {
+            pub(crate) fn try_from_elem(elem: &gr::Element) -> Option<Self> {
                 elem.downcast::<$spec>().map(Self::from_typed)
             }
 
@@ -182,7 +182,7 @@ macro_rules! element_subclass {
             }
 
             /// Build the Python object (parent and subclass together).
-            fn into_py_object(self, py: Python<'_>) -> PyResult<Py<Self>> {
+            pub(crate) fn into_py_object(self, py: Python<'_>) -> PyResult<Py<Self>> {
                 Py::new(py, self.into_initializer())
             }
 

@@ -31,6 +31,7 @@ __all__ = [
     "ejson_phase_map_rwbng",
     "parse_ejson",
     "solve_network",
+    "typical_tx_z_series",
 ]
 
 @typing.final
@@ -92,6 +93,8 @@ class Bus:
         """
     def __new__(cls, uid: builtins.str, phases: typing.Sequence[Phase], v_base: builtins.float) -> Bus: ...
     def __str__(self) -> builtins.str: ...
+    def __eq__(self, other: Bus) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
 
 @typing.final
 class Connector:
@@ -156,6 +159,21 @@ class Element:
         its switch state is not closed.
         """
     @property
+    def is_in_service(self) -> builtins.bool:
+        r"""
+        Is the element in service.
+        """
+    @is_in_service.setter
+    def is_in_service(self, value: builtins.bool) -> None:
+        r"""
+        Set whether the element is in service.
+        """
+    @property
+    def branches(self) -> builtins.list[Branch]:
+        r"""
+        The branches of the element; empty if the element is not live.
+        """
+    @property
     def y_const(self) -> builtins.list[tuple[tuple[builtins.int, builtins.int], builtins.complex]]:
         r"""
         The constant branch impedance matrix of the element.
@@ -202,6 +220,9 @@ class Element:
         r"""
         The grounded terminals of the element.
         """
+    def __str__(self) -> builtins.str: ...
+    def __eq__(self, other: Element) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
 
 @typing.final
 class GenericElement:
@@ -354,7 +375,7 @@ class Network:
     @property
     def elements(self) -> builtins.list[Element]:
         r"""
-        The `Element`s in the network.
+        The `Element`s in the network, each as an instance of its specific type, e.g. `Load`.
         """
     def __new__(cls) -> Network: ...
     def bus(self, uid: builtins.str) -> typing.Optional[Bus]:
@@ -382,7 +403,7 @@ class Network:
         Args:
             uid: The ID of the returned element.
         Returns:
-            The `Element` object for the element with the given ID.
+            The element with the given ID, as an instance of its specific type, e.g. `Load`.
         """
     def element_i(self, i: builtins.int) -> typing.Optional[Element]:
         r"""
@@ -391,7 +412,34 @@ class Network:
         Args:
             i: The index of the returned element.
         Returns:
-            The `Element` object for the element with the given index.
+            The element with the given index, as an instance of its specific type, e.g. `Load`.
+        """
+    def elements_of_type(self, cls: type) -> builtins.list[Element]:
+        r"""
+        The `Element`s in the network of the given type.
+        
+        Args:
+            cls: The element class, e.g. `Transformer`.
+        Returns:
+            The elements of that type, as instances of `cls`.
+        """
+    def add_bus(self, bus: Bus) -> Bus:
+        r"""
+        Add a bus to the network.
+        
+        Args:
+            bus: The bus to add.
+        Returns:
+            The same `bus`, which is now part of the network.
+        """
+    def add_element(self, element: Element) -> Element:
+        r"""
+        Add an element to the network.
+        
+        Args:
+            element: The element to add, e.g. a `Line` or `Load`.
+        Returns:
+            The same `element`, which is now part of the network.
         """
     def __str__(self) -> builtins.str: ...
 
@@ -453,6 +501,11 @@ class Source:
         control: `SourceControl` that specifies the type and parameters of voltage control, if any.
         grounding: Optional list of terminal indices that are grounded.
     """
+    @property
+    def control(self) -> SourceControl:
+        r"""
+        The source's `SourceControl`.
+        """
     def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], control: SourceControl, grounding: typing.Optional[typing.Sequence[builtins.int]]) -> Source: ...
     @staticmethod
     def new_wye_slack(uid: builtins.str, node_ids: typing.Sequence[NodeId], vmag: builtins.float, is_grounded: builtins.bool) -> Source:
@@ -597,6 +650,11 @@ class Transformer:
         
         Only the ratios between the sides matter. So for a two winding transformer, we can use [np/ns, 1.0] or
         equivalently [1.0, ns/np]. For a three winding transformer, it is easiest to use [1.0, ns/np, nt/np].
+        """
+    @property
+    def z_series(self) -> builtins.list[builtins.complex]:
+        r"""
+        Series impedance, one complex number per side, which is the impedance of each winding on that side.
         """
     @property
     def taps(self) -> typing.Optional[TransformerTaps]:
@@ -765,5 +823,16 @@ def solve_network(netw: Network, solver_name: builtins.str, solvers: typing.Opti
         netw: The network to solve for.
         solver_name: The solver selection key, such as "nodal_rect".
         solvers: Optional `NetworkSolvers` from a previous call; if supplied will reuse these if possible.
+    """
+
+def typical_tx_z_series(s_va: builtins.float, v_v: builtins.float) -> builtins.complex:
+    r"""
+    Typical series impedance (R, X) in ohms of a two-winding transformer.
+    
+    Args:
+        s_va: The rated power (VA).
+        v_v: The line-to-line voltage (V) of the winding that the impedance is referred to.
+    Returns:
+        The series impedance.
     """
 

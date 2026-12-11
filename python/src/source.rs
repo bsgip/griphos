@@ -251,6 +251,12 @@ impl Source {
     -> PyResult<Bound<'py, Self>> {
         Bound::new(py, Self::new_delta_pq_raw(uid, node_ids, s_tot).into_initializer())
     }
+
+    /// The source's `SourceControl`.
+    #[getter]
+    pub fn control(&self) -> SourceControl {
+        (&self.elem.borrow().control).into()
+    }
 }
 
 #[cfg(test)]

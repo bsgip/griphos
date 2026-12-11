@@ -311,6 +311,12 @@ impl Transformer {
         self.elem.borrow().nom_turns.clone()
     }
 
+    /// Series impedance, one complex number per side, which is the impedance of each winding on that side.
+    #[getter]
+    pub fn z_series(&self) -> Vec<c64> {
+        self.elem.borrow().z_series.clone()
+    }
+
     /// Optional TransformerTaps (if the transformer is tapped).
     #[getter]
     pub fn taps(&self) -> Option<TransformerTaps> {
@@ -347,6 +353,20 @@ impl Transformer {
         m.row_iter().map(|r| r.iter().copied().collect()).collect()
     }
 }
+
+/// Typical series impedance (R, X) in ohms of a two-winding transformer.
+///
+/// Args:
+///     s_va: The rated power (VA).
+///     v_v: The line-to-line voltage (V) of the winding that the impedance is referred to.
+/// Returns:
+///     The series impedance.
+#[pyo3_stub_gen::derive::gen_stub_pyfunction]
+#[pyfunction]
+pub fn typical_tx_z_series(s_va: f64, v_v: f64) -> c64 {
+    gr::typical_tx_z_series(s_va, v_v)
+}
+
 #[cfg(test)]
 mod tests {
     use ::griphos as gr;

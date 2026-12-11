@@ -1,11 +1,21 @@
 use pyo3::prelude::*;
-use pyo3::exceptions::PyIndexError;
+use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::types::PyType;
 use pyo3_stub_gen::derive::{gen_stub_pymethods};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 
 use ::griphos as gr;
 use gr::{CooMat, c64, IntoShared, Shared};
 
+use crate::connector::Connector;
+use crate::generic_element::GenericElement;
+use crate::grounding::Grounding;
+use crate::line::Line;
+use crate::load::Load;
 use crate::plumbing::{py_enum, py_handle_wrapper, py_value, py_wrapper};
+use crate::source::Source;
+use crate::transformer::Transformer;
 
 py_enum!(
     /// Encodes the state of a switch if present, or the lack of any switch.
@@ -154,6 +164,14 @@ impl Bus {
     fn __str__(&self) -> String {
         format!("{:?}", &self.inner.borrow())
     }
+
+    fn __eq__(&self, other: PyRef<'_, Bus>) -> bool {
+        Rc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    fn __hash__(&self) -> u64 {
+        Rc::as_ptr(&self.inner) as u64
+    }
 }
 
 py_handle_wrapper!(
@@ -162,6 +180,21 @@ py_handle_wrapper!(
     Element,
     gr::Element, subclass
 );
+
+// Wrap an element as an instance of its specific Python class (e.g. `Load`), or `Element` if there is none.
+fn typed_element<'py>(py: Python<'py>, elem: &gr::Element) -> PyResult<Bound<'py, Element>> {
+    macro_rules! try_types {
+        ($($t:ty),*) => {
+            $(
+                if let Some(x) = <$t>::try_from_elem(elem) {
+                    return Ok(x.into_py_object(py)?.into_bound(py).into_super());
+                }
+            )*
+        };
+    }
+    try_types!(Connector, GenericElement, Grounding, Line, Load, Source, Transformer);
+    Bound::new(py, Element { inner: elem.clone() })
+}
 
 #[gen_stub_pymethods]
 #[pymethods]
@@ -209,6 +242,24 @@ impl Element {
     #[getter]
     pub fn is_live(&self) -> bool {
         self.inner.borrow().is_live()
+    }
+
+    /// Is the element in service.
+    #[getter]
+    pub fn is_in_service(&self) -> bool {
+        self.inner.borrow().is_in_service()
+    }
+
+    /// Set whether the element is in service.
+    #[setter]
+    pub fn set_is_in_service(&self, is_in_service: bool) {
+        self.inner.borrow_mut().set_is_in_service(is_in_service)
+    }
+
+    /// The branches of the element; empty if the element is not live.
+    #[getter]
+    pub fn branches(&self) -> Vec<Branch> {
+        (0..self.inner.borrow().n_branches()).map(|idx| Branch { elem: self.inner.clone(), idx }).collect()
     }
 
     /// The constant branch impedance matrix of the element.
@@ -263,6 +314,20 @@ impl Element {
     #[getter]
     pub fn grounding(&self) -> Vec<usize> {
         self.inner.borrow().grounding()
+    }
+
+    fn __str__(&self) -> String {
+        format!("{}", self.inner.borrow())
+    }
+
+    fn __eq__(&self, other: PyRef<'_, Element>) -> bool {
+        self.inner.ptr_eq(&other.inner)
+    }
+
+    fn __hash__(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.inner.borrow().uid().hash(&mut hasher);
+        hasher.finish()
     }
 }
 
@@ -329,10 +394,10 @@ impl Network {
         self.inner.borrow().n_elements()
     }
 
-    /// The `Element`s in the network.
+    /// The `Element`s in the network, each as an instance of its specific type, e.g. `Load`.
     #[getter]
-    fn elements(&self) -> Vec<Element> {
-        self.inner.borrow().elements().map(|e| Element {inner: e.clone()}).collect()
+    fn elements<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, Element>>> {
+        self.inner.borrow().elements().map(|e| typed_element(py, &e)).collect()
     }
 
     /// The `Element` with given uid in the network.
@@ -340,10 +405,9 @@ impl Network {
     /// Args:
     ///     uid: The ID of the returned element.
     /// Returns:
-    ///     The `Element` object for the element with the given ID.
-    fn element(&self, uid: &str) -> Option<Element> {
-        self.inner.borrow().element(uid)
-            .map(|inner| Element { inner: inner.clone() })
+    ///     The element with the given ID, as an instance of its specific type, e.g. `Load`.
+    fn element<'py>(&self, py: Python<'py>, uid: &str) -> PyResult<Option<Bound<'py, Element>>> {
+        self.inner.borrow().element(uid).map(|e| typed_element(py, &e)).transpose()
     }
 
     /// The `Element` with given index in the network.
@@ -351,10 +415,52 @@ impl Network {
     /// Args:
     ///     i: The index of the returned element.
     /// Returns:
-    ///     The `Element` object for the element with the given index.
-    fn element_i(&self, i: usize) -> Option<Element> {
-        self.inner.borrow().element_i(i)
-            .map(|inner| Element { inner: inner.clone() })
+    ///     The element with the given index, as an instance of its specific type, e.g. `Load`.
+    fn element_i<'py>(&self, py: Python<'py>, i: usize) -> PyResult<Option<Bound<'py, Element>>> {
+        self.inner.borrow().element_i(i).map(|e| typed_element(py, &e)).transpose()
+    }
+
+    /// The `Element`s in the network of the given type.
+    ///
+    /// Args:
+    ///     cls: The element class, e.g. `Transformer`.
+    /// Returns:
+    ///     The elements of that type, as instances of `cls`.
+    fn elements_of_type<'py>(&self, py: Python<'py>, cls: &Bound<'_, PyType>) -> PyResult<Vec<Bound<'py, Element>>> {
+        let mut result = Vec::new();
+        for elem in self.inner.borrow().elements() {
+            let obj = typed_element(py, &elem)?;
+            if obj.is_instance(cls)? {
+                result.push(obj);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Add a bus to the network.
+    ///
+    /// Args:
+    ///     bus: The bus to add.
+    /// Returns:
+    ///     The same `bus`, which is now part of the network.
+    fn add_bus<'py>(&self, bus: Bound<'py, Bus>) -> PyResult<Bound<'py, Bus>> {
+        // Python can't move `bus` into the network, so instead point it at the network's copy.
+        let gr_bus = bus.borrow().inner.borrow().clone();
+        let shared = self.inner.borrow_mut().add_bus(gr_bus).map_err(PyValueError::new_err)?;
+        bus.borrow_mut().inner = shared;
+        Ok(bus)
+    }
+
+    /// Add an element to the network.
+    ///
+    /// Args:
+    ///     element: The element to add, e.g. a `Line` or `Load`.
+    /// Returns:
+    ///     The same `element`, which is now part of the network.
+    fn add_element<'py>(&self, element: Bound<'py, Element>) -> PyResult<Bound<'py, Element>> {
+        let inner = element.borrow().inner.clone();
+        self.inner.borrow_mut().add_element(inner).map_err(PyValueError::new_err)?;
+        Ok(element)
     }
 
     fn __str__(&self) -> String {

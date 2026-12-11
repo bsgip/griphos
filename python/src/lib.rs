@@ -50,7 +50,7 @@ mod griphos {
         Source, SourceControl
     };
     #[pymodule_export] use super::transformer::{
-        Transformer, TransformerTaps, TransformerTapsData
+        Transformer, TransformerTaps, TransformerTapsData, typical_tx_z_series
     };
     #[pymodule_export] const C_ZERO: gr::c64 = gr::C_ZERO;
     #[pymodule_export] const C_ONE: gr::c64 = gr::C_ONE;
