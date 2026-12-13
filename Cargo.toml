@@ -3,7 +3,7 @@ members = [".", "python", "griphos-proc-macros"]
 
 [package]
 name = "griphos"
-version = "0.2.0"
+version = "0.3.0"
 documentation = "https://bsgip.github.io/griphos/griphos/"
 edition = "2024"
 exclude = ["griphos_extras/src/"]
@@ -17,7 +17,6 @@ indexmap = {version = "2.14"}
 inventory = {version = "0.3"}
 nalgebra = {version = "0.35", features = ["macros", "serde-serialize"]}
 num-traits = "0.2"
-parking_lot = "0.12"
 serde = {version = "1.0", features = ["derive"]}
 serde_json = { version = "1.0", features = ["raw_value"] }
 serde_yml = "0.0.12" # TODO: deprecated/unmaintaned.
@@ -26,10 +25,7 @@ petgraph = {version = "0.8", features = ["serde-1"]}
 klu_sys = "0.2"
 log = "0.4"
 env_logger = "0.11"
-rand = "0.10"
-itertools = "0.15"
 clap = { version = "4.6", features = ["derive"] }
-regress = "0.11"
 regex = "1.12"
 bitflags = "2.13"
 griphos-proc-macros = { path = "griphos-proc-macros" }
@@ -46,6 +42,7 @@ ureq = "3.3"
 [dev-dependencies]
 criterion = "0.8"
 glob = "0.3"
+rand = "0.10"
 
 [[example]]
 name = "test_griphos"

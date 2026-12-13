@@ -138,25 +138,25 @@ impl Bus {
     /// Base voltage in chosen units.
     #[getter]
     fn v_base(&self) -> f64 {
-        self.inner.borrow().v_base
+        self.inner.borrow().v_base()
     }
 
     /// The phases of each bus node.
     #[getter]
     fn phases(&self) -> Vec<Phase> {
-        self.inner.borrow().nodes.iter().map(|nd| Phase::from(nd.phase())).collect()
+        self.inner.borrow().nodes().map(|nd| Phase::from(nd.phase())).collect()
     }
 
     /// The complex voltages of each bus node.
     #[getter]
     fn vs(&self) -> Vec<c64> {
-        self.inner.borrow().nodes.iter().map(|nd| nd.v()).collect()
+        self.inner.borrow().nodes().map(|nd| nd.v()).collect()
     }
 
     /// Set the complex voltages of each bus node.
     #[setter]
     fn set_vs(&self, vs: Vec<c64>) {
-        for (nd, v) in self.inner.borrow_mut().nodes.iter_mut().zip(vs) {
+        for (nd, v) in self.inner.borrow_mut().nodes_mut().zip(vs) {
             nd.set_v(v);
         }
     }
@@ -170,7 +170,9 @@ impl Bus {
     }
 
     fn __hash__(&self) -> u64 {
-        Rc::as_ptr(&self.inner) as u64
+        let mut hasher = DefaultHasher::new();
+        self.inner.borrow().uid().hash(&mut hasher);
+        hasher.finish()
     }
 }
 

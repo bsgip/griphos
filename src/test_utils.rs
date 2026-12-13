@@ -35,7 +35,7 @@ pub const PHASES_ABCN: &[Phase; 4] = &[Phase::A, Phase::B, Phase::C, Phase::N];
 /// Returns the bus reference and all phases of the given bus_uid.
 pub fn bus_and_phases(netw: &Network, bus_uid: &str) -> (Shared<Bus>, Vec<Phase>) {
     let bus = netw.bus(bus_uid).unwrap().clone();
-    let phs = bus.borrow().nodes.iter().map(|nd| nd.phase()).collect();
+    let phs = bus.borrow().nodes().map(|nd| nd.phase()).collect();
     (bus, phs)
 }
 
@@ -137,7 +137,7 @@ pub fn add_source(netw: &mut Network, bus_uid: &str) -> Element<Source> {
     assert!(matches!(phs.last(), Some(Phase::N)));
     let bts: Vec<NodeId> = phs.iter().map(|p| nd_id!(bus_uid, *p)).collect();
     let n_phases = phs.len() - 1;
-    netw.add_element(Source::new_wye_slack(bus.borrow().v_base, n_phases, true).into_element(&uid, bts, true)).unwrap()
+    netw.add_element(Source::new_wye_slack(bus.borrow().v_base(), n_phases, true).into_element(&uid, bts, true)).unwrap()
 }
 
 // Adds a line between two buses involving all phases and with the given z+, z0.
@@ -175,8 +175,8 @@ pub fn add_tx(netw: &mut Network, bus_uid_g: &str, bus_uid_p: &str, bus_uid_s: &
         nd_id!(bus_uid_s, Phase::A),
         nd_id!(bus_uid_g, Phase::N)
     ];
-    let nom_turns = vec![c!(busp.borrow().v_base, 0.0), c!(buss.borrow().v_base, 0.0)];
-    let zs = typical_tx_z_series(1000.0e3, buss.borrow().v_base);
+    let nom_turns = vec![c!(busp.borrow().v_base(), 0.0), c!(buss.borrow().v_base(), 0.0)];
+    let zs = typical_tx_z_series(1000.0e3, buss.borrow().v_base());
 
     netw.add_element(
         Transformer::new_with_vector_group(

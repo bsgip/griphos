@@ -46,7 +46,7 @@ fn main() {
     // We need to borrow() it to access its contents, and we can also
     // borrow_mut() to mutate it,
     println!("Souce bus:\n{}", src_bus.borrow());
-    println!("Souce bus base voltage:\n{}", src_bus.borrow().v_base);
+    println!("Souce bus base voltage:\n{}", src_bus.borrow().v_base());
 
     // Add a three phase bus with no neutral.
     netw.add_bus(Bus::new("tx_mv_bus", ABC.to_vec(), V_MV)).unwrap();

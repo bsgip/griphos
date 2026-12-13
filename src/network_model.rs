@@ -328,7 +328,7 @@ impl NetworkModel {
         let mut nd_id_to_gnode = HashMap::<NodeId, NodeIndex>::new();
         for bus in netw.buses() {
             let bus = bus.borrow();
-            for nd in bus.nodes.iter() {
+            for nd in bus.nodes() {
                 let nd_id = nd_id!(&bus.uid(), nd.phase());
                 if !nd_id_to_gnode.contains_key(&nd_id) {
                     let idx = copper.add_node(nd_id.clone());
@@ -376,7 +376,7 @@ impl NetworkModel {
             for cc in ccs.iter() {
                 // Get v_base by looking at the first bus that has this node.
                 let nd_id_0 = copper.node_weight(cc[0]).unwrap();
-                let v_base = netw.bus(&nd_id_0.b).unwrap().borrow().v_base;
+                let v_base = netw.bus(&nd_id_0.b).unwrap().borrow().v_base();
                 let v_nom = v_base * nd_id_0.p.v_nom_pu();
 
                 // Create a shared node for this set of copperplated nodes.
@@ -409,8 +409,8 @@ impl NetworkModel {
             let mut seen = HashSet::<usize>::new();
             let mut i = 0usize;
             for b in netw.buses() {
-                for nd in b.borrow().nodes.iter() {
-                    let nd_id = nd_id!(b.borrow().uid, nd.phase());
+                for nd in b.borrow().nodes() {
+                    let nd_id = nd_id!(b.borrow().uid(), nd.phase());
                     let (nd_idx, _) = &mut nm_nodes[nd_id_to_nd_idx[&nd_id]];
                     if seen.insert(*nd_idx) {
                         *nd_idx = i;
@@ -651,9 +651,9 @@ mod tests {
 
         let mods = NetworkModels::new(&netw);
         assert!(mods.master.nm_nodes.len() == 2);
-        assert!(netw.bus("bus_0").unwrap().borrow().nodes.len() == 1);
-        assert!(netw.bus("bus_1").unwrap().borrow().nodes.len() == 1);
-        assert!(netw.bus("bus_2").unwrap().borrow().nodes.len() == 1);
+        assert!(netw.bus("bus_0").unwrap().borrow().nodes().count() == 1);
+        assert!(netw.bus("bus_1").unwrap().borrow().nodes().count() == 1);
+        assert!(netw.bus("bus_2").unwrap().borrow().nodes().count() == 1);
     }
 
     // TODO: May have taken the teeth out of some of these tests, review.

@@ -86,13 +86,13 @@ fn main() {
         if all_ok && let Some(outfile_unwrapped) = &mut outfile {
             for b in netw.buses() {
                 let b = b.borrow();
-                for nd in b.nodes.iter() {
+                for nd in b.nodes() {
                     let v = nd.v();
                     writeln!(
                         outfile_unwrapped,
                         "{t},{:20}{:9.5},{:9.5}",
-                        format!("{}:{},", b.uid, nd.phase()),
-                        v.norm() / b.v_base,
+                        format!("{}:{},", b.uid(), nd.phase()),
+                        v.norm() / b.v_base(),
                         v.arg()
                     )
                     .unwrap();

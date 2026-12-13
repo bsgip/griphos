@@ -257,13 +257,13 @@ impl_disp_from_fmt!(Node);
 #[derive(Clone, Debug, Serialize)]
 pub struct Bus {
     /// Unique ID
-    pub uid: String,
+    uid: String,
 
     /// Base voltage in chosen units.
-    pub v_base: f64,
+    v_base: f64,
 
     /// Nodes
-    pub nodes: Vec<Node>,
+    nodes: Vec<Node>,
 }
 
 impl Bus {
@@ -276,6 +276,11 @@ impl Bus {
     /// Returns the unique ID of the Bus.
     pub fn uid(&self) -> &str {
         &self.uid
+    }
+
+    /// Returns the base voltage of the Bus.
+    pub fn v_base(&self) -> f64 {
+        self.v_base
     }
 
     /// Returns an iterator over the bus's nodes.

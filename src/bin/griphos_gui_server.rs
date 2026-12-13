@@ -47,22 +47,22 @@ fn is_neutral(p: Phase) -> bool {
 }
 
 fn shown_nodes(b: &Bus) -> impl Iterator<Item = &Node> {
-    b.nodes.iter().filter(|nd| !is_neutral(nd.phase()))
+    b.nodes().filter(|nd| !is_neutral(nd.phase()))
 }
 
 fn bus_v_rms_pu(b: &Bus) -> f64 {
     let v_sq: Vec<f64> = shown_nodes(b).map(|nd| nd.v().norm_sqr()).collect();
-    if v_sq.is_empty() { 0.0 } else { (v_sq.iter().sum::<f64>() / v_sq.len() as f64).sqrt() / b.v_base }
+    if v_sq.is_empty() { 0.0 } else { (v_sq.iter().sum::<f64>() / v_sq.len() as f64).sqrt() / b.v_base() }
 }
 
 fn bus_json(b: &Bus) -> Value {
     let phs: Vec<String> = shown_nodes(b).map(|nd| nd.phase().to_string()).collect();
     json!({
-        "id": b.uid,
+        "id": b.uid(),
         "phs": phs,
         "isInService": true,
         "latlong": {"lat": 0.0, "long": 0.0},
-        "vBase": b.v_base,
+        "vBase": b.v_base(),
         "vRmsPu": bus_v_rms_pu(b),
         "properties": {"type": "Bus"},
     })

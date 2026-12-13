@@ -707,7 +707,7 @@ mod tests {
         let bts_abcn_1: Vec<NodeId> = PHASES_ABCN.iter().map(|p| nd_id!(bus_uid_1, *p)).collect();
 
         let source_uid = elem_uid::<Source>(&netw);
-        netw.add_element(Source::new_wye_slack(bus_0.borrow().v_base, 3, true)
+        netw.add_element(Source::new_wye_slack(bus_0.borrow().v_base(), 3, true)
             .into_element(&source_uid, bts_abcn_0, true)).unwrap();
 
         let load_uid = elem_uid::<Load>(&netw);
@@ -741,7 +741,7 @@ mod tests {
         }
         netw.buses()
             .map(
-                |b| b.borrow().nodes.iter().map(|nd| nd.v().to_polar()).collect::<Vec<(f64, f64)>>()
+                |b| b.borrow().nodes().map(|nd| nd.v().to_polar()).collect::<Vec<(f64, f64)>>()
             ).collect::<Vec<Vec<(f64, f64)>>>()
     }
 

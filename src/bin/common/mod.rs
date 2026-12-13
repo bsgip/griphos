@@ -11,7 +11,7 @@ pub fn run_network(mut netw: Network, solver_name: &str) {
     for b in netw.buses() {
         let b = b.borrow();
         let vs = b.vs().map(|x| format!("{:16}", fmt_polar(x))).collect::<Vec<_>>().join(", ");
-        println!("{:<24}: [ {} ]", b.uid, vs);
+        println!("{:<24}: [ {} ]", b.uid(), vs);
     }
 
     println!("\nBranch Voltages:");
