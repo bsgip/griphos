@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "griphos"
 description = "Modelling and power flow solving for electricity networks."
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",

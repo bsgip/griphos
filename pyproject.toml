@@ -8,7 +8,7 @@ description = "Modelling and power flow solving for electricity networks."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE.txt"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 keywords = ["power flow", "electricity", "power systems", "energy", "simulation"]
 classifiers = [
     "Programming Language :: Rust",
