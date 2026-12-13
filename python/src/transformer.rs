@@ -372,7 +372,7 @@ mod tests {
     use ::griphos as gr;
     use crate::network::{nd_id, Phase};
     use crate::transformer::{Transformer, TransformerTapsData};
-    use gr::{c, c64, C_ZERO};
+    use gr::{c, C_ZERO};
 
     #[test]
     fn test() {

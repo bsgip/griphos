@@ -319,20 +319,27 @@ impl GSerialize for c64 {
 }
 
 static COMPLEX_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?P<re>[+-]?[\d.]+(?:[eE][+-]?\d+)?)?(?P<im>[+-][\d.]+(?:[eE][+-]?\d+)?i)?$").unwrap()
+    let num = r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?";
+    Regex::new(&format!(r"^(?:(?P<re>[+-]?{num})(?P<im>[+-](?:{num})?[ij])?|(?P<im_only>[+-]?(?:{num})?[ij]))$"))
+        .unwrap()
 });
 
-/// Creates a [`c64`] from a string.
+/// Creates a [`c64`] from a string such as `"1.5-2e3i"`, `"3"`, `"-2.5j"` or `"1+i"`.
+///
+/// The imaginary unit can be written as `i` or `j`, and spaces are ignored.
 pub fn parse_complex(s: &str) -> Result<c64, String> {
     let s = s.replace(" ", "");
-    let caps = COMPLEX_RE.captures(&s)
-        .ok_or_else(|| format!("cannot parse complex: '{}'", s))?;
-    let re_part: f64 = caps.name("re")
-        .map(|m| m.as_str().parse::<f64>().unwrap_or(0.0))
-        .unwrap_or(0.0);
-    let im_part: f64 = caps.name("im")
-        .map(|m| m.as_str().trim_end_matches('i').parse::<f64>().unwrap_or(0.0))
-        .unwrap_or(0.0);
+    let err = || format!("cannot parse complex: '{}'", s);
+    let caps = COMPLEX_RE.captures(&s).ok_or_else(err)?;
+    let parse = |x: &str| x.parse::<f64>().map_err(|_| err());
+    // Parse e.g. "+2.5i", "-j" or "i", where a missing number means 1.
+    let parse_im = |x: &str| match &x[..x.len() - 1] {
+        "" | "+" => Ok(1.0),
+        "-" => Ok(-1.0),
+        num => parse(num),
+    };
+    let re_part = caps.name("re").map(|m| parse(m.as_str())).transpose()?.unwrap_or(0.0);
+    let im_part = caps.name("im").or(caps.name("im_only")).map(|m| parse_im(m.as_str())).transpose()?.unwrap_or(0.0);
     Ok(c64::new(re_part, im_part))
 }
 
@@ -340,10 +347,10 @@ pub fn parse_complex(s: &str) -> Result<c64, String> {
 #[macro_export]
 macro_rules! c {
     ($re:expr, $im:expr) => {
-        c64 {re:$re as f64, im:$im as f64}
+        $crate::c64 {re:$re as f64, im:$im as f64}
     };
     ($s:literal) => {
-        parse_complex($s).unwrap()
+        $crate::parse_complex($s).unwrap()
     };
 }
 
@@ -351,7 +358,7 @@ macro_rules! c {
 #[macro_export]
 macro_rules! cr {
     ($re:expr) => {
-        c64 {re:$re as f64, im:0.0}
+        $crate::c64 {re:$re as f64, im:0.0}
     };
 }
 
@@ -359,7 +366,7 @@ macro_rules! cr {
 #[macro_export]
 macro_rules! ci {
     ($im:expr) => {
-        c64 {re: 0.0, im:$im as f64}
+        $crate::c64 {re: 0.0, im:$im as f64}
     };
 }
 
@@ -367,7 +374,7 @@ macro_rules! ci {
 #[macro_export]
 macro_rules! p {
     ($mag:expr, $ang:expr) => {
-        c64::from_polar($mag, $ang)
+        $crate::c64::from_polar($mag, $ang)
     };
 }
 
@@ -694,6 +701,22 @@ pub const TAU: f64 = std::f64::consts::TAU;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_complex() {
+        let ok = [
+            ("1+1i", c!(1, 1)), ("1+1j", c!(1, 1)), ("1.0+1.0i", c!(1, 1)), ("1-2.5e3i", c!(1, -2500)),
+            ("3", c!(3, 0)), ("-2", c!(-2, 0)), (".5", c!(0.5, 0)), ("1e-3", c!(0.001, 0)), ("2i", c!(0, 2)),
+            ("-2j", c!(0, -2)), ("+2i", c!(0, 2)), ("1+i", c!(1, 1)), ("1-j", c!(1, -1)), ("i", c!(0, 1)),
+            ("-i", c!(0, -1)), ("1 + 2i", c!(1, 2)),
+        ];
+        for (s, expected) in ok {
+            assert_eq!(parse_complex(s), Ok(expected), "parsing {s:?}");
+        }
+        for s in ["", "1.2.3", "abc", "1+", "1+2", "i1", "1+2i+3", "1e", "1+2k", "+", "--1"] {
+            assert!(parse_complex(s).is_err(), "parsing {s:?} should fail but gave {:?}", parse_complex(s));
+        }
+    }
 
     #[test]
     fn test_sparse_mat_stores_zero() {

@@ -12,8 +12,8 @@
 // connected and grounded.
 
 use griphos::{
-    Bus, NodeId, C_ZERO, Element, Line, Load, Network, Phase, SQRT_3, Source,
-    Transformer, nd_id, c, c64, typical_tx_z_series
+    Bus, C_ZERO, Element, Line, Load, Network, Phase, SQRT_3, Source,
+    Transformer, nd_id, c, typical_tx_z_series
 };
 
 fn main() {

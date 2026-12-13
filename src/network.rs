@@ -166,13 +166,13 @@ impl fmt::Display for NodeId {
 /// # Examples
 ///
 /// ```
-/// # use griphos::{nd_id, NodeId, Phase};
+/// # use griphos::{nd_id, Phase};
 /// let node = nd_id!("bus_1", Phase::A);
 /// ```
 #[macro_export]
 macro_rules! nd_id {
     ($b:expr, $p:expr) => {
-        NodeId {b: $b.to_string(), p: $p}
+        $crate::NodeId {b: $b.to_string(), p: $p}
     }
 }
 
@@ -205,7 +205,7 @@ impl fmt::Display for BranchId {
 #[macro_export]
 macro_rules! br_id {
     ($e:expr, $b:expr) => {
-        BranchId {e: $e.to_string(), b: $b}
+        $crate::BranchId {e: $e.to_string(), b: $b}
     }
 }
 
