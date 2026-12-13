@@ -1,6 +1,6 @@
 # Installing griphos
 
-griphos is not yet published on crates.io or PyPI, so it needs to be built from source from this git repository. The repository is currently private, so you need an SSH key registered with GitHub that has access to `bsgip/griphos`.
+griphos is not yet published on crates.io or PyPI, so it needs to be built from source from this git repository.
 
 ## Rust users
 
