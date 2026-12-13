@@ -1,9 +1,13 @@
 [workspace]
 members = [".", "python", "griphos-proc-macros"]
 
+# Shared by griphos and griphos-py, which are versioned (and tagged, as vX.Y.Z) together.
+[workspace.package]
+version = "0.3.0"
+
 [package]
 name = "griphos"
-version = "0.3.0"
+version.workspace = true
 documentation = "https://bsgip.github.io/griphos/griphos/"
 edition = "2024"
 exclude = ["griphos_extras/src/"]
