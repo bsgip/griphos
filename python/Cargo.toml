@@ -2,6 +2,10 @@
 name = "griphos-py"
 version.workspace = true
 edition = "2024"
+description = "Python bindings for griphos."
+license = "MIT"
+repository = "https://github.com/bsgip/griphos"
+publish = false  # Published to PyPI, not crates.io.
 
 [lib]
 name = "griphos_py"

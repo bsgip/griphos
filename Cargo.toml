@@ -8,10 +8,21 @@ version = "0.4.0"
 [package]
 name = "griphos"
 version.workspace = true
+description = "Modelling and power flow solving for electricity networks."
 documentation = "https://bsgip.github.io/griphos/griphos/"
+repository = "https://github.com/bsgip/griphos"
+license = "MIT"
+keywords = ["power-flow", "electricity", "power-systems", "energy", "simulation"]
+categories = ["science", "simulation"]
 edition = "2024"
-exclude = ["griphos_extras/src/"]
 readme = "README.md"
+# The test, bench and example sources are included because the targets declared below must exist for the manifest to
+# be valid (e.g. when maturin builds from the sdist), but the large test data they read at runtime isn't. This also
+# excludes the private griphos_extras submodule.
+include = [
+    "/src/", "/schema/", "/examples/", "/tests/", "/benches/", "/performance_testing/*.rs", "/build.rs", "/README.md",
+    "/LICENSE.txt",
+]
 
 # Source of schema/e-json-schema.json; update it and src/e_json_generated_types.rs with `cargo run -p update-e-json`.
 [package.metadata.e_json_schema]

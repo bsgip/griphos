@@ -4,14 +4,23 @@ build-backend = "maturin"
 
 [project]
 name = "griphos"
-description = "..."
+description = "Modelling and power flow solving for electricity networks."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.txt"]
 requires-python = ">=3.9"
+keywords = ["power flow", "electricity", "power systems", "energy", "simulation"]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: Implementation :: PyPy",
+    "Topic :: Scientific/Engineering",
 ]
 dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/bsgip/griphos"
+Documentation = "https://bsgip.github.io/griphos/python/"
 
 [tool.maturin]
 manifest-path = "python/Cargo.toml"
