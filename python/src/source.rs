@@ -1,3 +1,4 @@
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3_stub_gen::derive::{gen_stub_pyclass_complex_enum, gen_stub_pymethods};
 
@@ -259,6 +260,26 @@ impl Source {
     #[getter]
     pub fn control(&self) -> SourceControl {
         (&self.elem.borrow().control).into()
+    }
+
+    /// Set the source's `SourceControl`, e.g. to change its voltage setpoints.
+    ///
+    /// Each list in the control must have one value per branch of the source.
+    #[setter]
+    pub fn set_control(&self, control: SourceControl) -> PyResult<()> {
+        let n_branches = self.elem.borrow().branch_wiring.len();
+        let lens = match &control {
+            SourceControl::SL { vmag, vang } => vec![vmag.len(), vang.len()],
+            SourceControl::PV { p, vmag } => vec![p.len(), vmag.len()],
+            SourceControl::PQ { s } => vec![s.len()],
+        };
+        if lens.iter().any(|&n| n != n_branches) {
+            return Err(PyValueError::new_err(format!(
+                "each list in the control must have {n_branches} values, one per branch of the source"
+            )));
+        }
+        self.elem.borrow_mut().control = control.into();
+        Ok(())
     }
 }
 

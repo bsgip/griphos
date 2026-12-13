@@ -592,6 +592,13 @@ class Source(Element):
         r"""
         The source's `SourceControl`.
         """
+    @control.setter
+    def control(self, value: SourceControl) -> None:
+        r"""
+        Set the source's `SourceControl`, e.g. to change its voltage setpoints.
+        
+        Each list in the control must have one value per branch of the source.
+        """
     def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], control: SourceControl, grounding: typing.Optional[typing.Sequence[builtins.int]]) -> Source: ...
     @staticmethod
     def new_wye_slack(uid: builtins.str, node_ids: typing.Sequence[NodeId], vmag: builtins.float, is_grounded: builtins.bool) -> Source:

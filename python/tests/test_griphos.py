@@ -108,3 +108,28 @@ def test_add_bus_and_element():
     assert netw.element("load") == ld
     assert hash(netw.element("load")) == hash(ld)
     assert gr.Load.new_wye("load", [nd_id("bus", p) for p in an], None, None, [gr.C_ONE], True) != ld
+
+
+def test_set_source_control():
+    abcn = [gr.Phase.A, gr.Phase.B, gr.Phase.C, gr.Phase.N]
+    nodes = [nd_id("bus", p) for p in abcn]
+    netw = gr.Network()
+    netw.add_bus(gr.Bus("bus", abcn, 230.0))
+    src = netw.add_element(gr.Source.new_wye_slack("source", nodes, 230.0, True))
+    netw.add_element(gr.Load.new_wye("load", nodes, None, None, [complex(1e3, 0.0)] * 3, True))
+
+    vang = src.control.vang
+    src.control = gr.SourceControl.SL([240.0] * 3, vang)
+    assert src.control.vmag == [240.0] * 3
+    assert netw.element("source").control.vmag == [240.0] * 3
+
+    result = gr.solve_network(netw, "nodal_rect")
+    assert gr.SolverStatusFlags(result.statuses[0].status.flags) == gr.SolverStatusFlags.SUCCESS
+    assert all(abs(abs(v) - 240.0) < 1e-6 for v in netw.bus("bus").vs[:3])
+
+    try:
+        src.control = gr.SourceControl.SL([240.0] * 2, vang)
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+    assert src.control.vmag == [240.0] * 3
