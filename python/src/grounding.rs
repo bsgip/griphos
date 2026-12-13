@@ -3,7 +3,7 @@ use pyo3_stub_gen::derive::gen_stub_pymethods;
 
 use ::griphos as gr;
 use crate::plumbing::{element_subclass};
-use crate::network::{NodeId, node_ids_to_gr};
+use crate::network::{Element, NodeId, node_ids_to_gr};
 
 element_subclass!(
     /// An element that grounds its terminals.

@@ -6,7 +6,7 @@ use ::griphos as gr;
 use gr::c64;
 
 use crate::plumbing::{element_subclass, py_handle_wrapper};
-use crate::network::{NodeId, node_ids_to_gr};
+use crate::network::{Element, NodeId, node_ids_to_gr};
 
 /// Describes various types transformer errors.
 #[derive(Debug)]

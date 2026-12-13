@@ -34,10 +34,16 @@ py_enum!(
 py_value!(
     /// A bus UID / phase pair, that together serve to identify a single bus node.
     NodeId,
-    gr::NodeId { pub b: String, pub p: Phase }
+    gr::NodeId {
+        /// Bus uid.
+        pub b: String,
+        /// Phase.
+        pub p: Phase,
+    }
 );
 
 /// Create a bus node id from a bus uid and a phase.
+#[pyo3_stub_gen::derive::gen_stub_pyfunction]
 #[pyfunction]
 pub fn nd_id(b: String, p: Phase) -> NodeId {
     NodeId { b, p }
@@ -51,9 +57,15 @@ pub(crate) fn node_ids_to_gr(node_ids: Vec<NodeId>) -> Vec<gr::NodeId> {
 py_value!(
     /// An element UID / branch index pair, that together serve to identify a particular branch of a particular element.
     BranchId,
-    gr::BranchId { pub e: String, pub b: usize }
+    gr::BranchId {
+        /// Element uid.
+        pub e: String,
+        /// Branch index.
+        pub b: usize,
+    }
 );
 
+/// A branch of an element: a current path between two of its terminals.
 #[pyo3_stub_gen::derive::gen_stub_pyclass]
 #[pyclass(module = "griphos", unsendable)]
 pub struct Branch {
@@ -82,16 +94,19 @@ impl Branch {
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
 #[pymethods]
 impl Branch {
+    /// The start and end terminal indices of the branch.
     #[getter]
     fn term_idxs(&self) -> PyResult<(usize, usize)> {
         self.with(|b| b.term_idxs().clone())
     }
 
+    /// The bus nodes connected to the start and end terminals of the branch.
     #[getter]
     fn node_ids(&self) -> PyResult<(NodeId, NodeId)> {
         self.with(|b| (b.node_ids().0.clone().into(), b.node_ids().1.clone().into()))
     }
 
+    /// The branch voltage, i.e. the start terminal voltage minus the end terminal voltage.
     #[getter]
     fn v(&self) -> PyResult<c64> {
         self.with(|b| b.v())
@@ -102,6 +117,7 @@ impl Branch {
         self.with_mut(|mut b| b.set_v(v))
     }
 
+    /// The branch current, flowing from the start terminal to the end terminal.
     #[getter]
     fn i(&self) -> PyResult<c64> {
         self.with(|b| b.i())
@@ -165,8 +181,8 @@ impl Bus {
         format!("{:?}", &self.inner.borrow())
     }
 
-    fn __eq__(&self, other: PyRef<'_, Bus>) -> bool {
-        Rc::ptr_eq(&self.inner, &other.inner)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other.cast::<Bus>().is_ok_and(|o| Rc::ptr_eq(&self.inner, &o.borrow().inner))
     }
 
     fn __hash__(&self) -> u64 {
@@ -322,8 +338,8 @@ impl Element {
         format!("{}", self.inner.borrow())
     }
 
-    fn __eq__(&self, other: PyRef<'_, Element>) -> bool {
-        self.inner.ptr_eq(&other.inner)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other.cast::<Element>().is_ok_and(|o| self.inner.ptr_eq(&o.borrow().inner))
     }
 
     fn __hash__(&self) -> u64 {

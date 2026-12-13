@@ -25,6 +25,7 @@ pub fn parse_ejson(
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
 }
 
+/// Returns an e-JSON to griphos phase mapping, A->A, B->B, C->C, N->N, G->N and lowercase variants.
 #[pyfunction]
 #[gen_stub_pyfunction]
 pub fn ejson_phase_map_abcng() -> HashMap<String, Phase> {
@@ -32,6 +33,7 @@ pub fn ejson_phase_map_abcng() -> HashMap<String, Phase> {
         .collect()
 }
 
+/// Returns an e-JSON to griphos phase mapping, R->A, W->B, B->C, N->N, G->N and lowercase variants.
 #[pyfunction]
 #[gen_stub_pyfunction]
 pub fn ejson_phase_map_rwbng() -> HashMap<String, Phase> {

@@ -21,11 +21,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build docs
+      - name: Build Rust docs
         run: cargo doc --no-deps -p griphos
 
-      - name: Add index redirect
-        run: echo '<meta http-equiv="refresh" content="0; url=griphos/index.html">' > target/doc/index.html
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Python docs
+        run: |
+          pip install . pdoc
+          python python/docs/make_docs.py target/doc/python
+
+      - name: Add index page
+        run: |
+          cat > target/doc/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head><meta charset="utf-8"><title>griphos documentation</title></head>
+          <body>
+            <h1>griphos documentation</h1>
+            <ul>
+              <li><a href="griphos/index.html">Rust API</a></li>
+              <li><a href="python/index.html">Python API</a></li>
+            </ul>
+          </body>
+          </html>
+          EOF
 
       - uses: actions/upload-pages-artifact@v5
         with:

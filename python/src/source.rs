@@ -1,18 +1,21 @@
 use pyo3::prelude::*;
-use pyo3_stub_gen::derive::{gen_stub_pyclass_enum, gen_stub_pymethods};
+use pyo3_stub_gen::derive::{gen_stub_pyclass_complex_enum, gen_stub_pymethods};
 
 use ::griphos as gr;
 use gr::c64;
 use crate::plumbing::{element_subclass};
-use crate::network::{NodeId, node_ids_to_gr};
+use crate::network::{Element, NodeId, node_ids_to_gr};
 
 /// Tagged enum for power/voltage control in sources.
-#[pyclass(eq, from_py_object)]
-#[gen_stub_pyclass_enum]
+#[gen_stub_pyclass_complex_enum]
+#[pyclass(module = "griphos", eq, from_py_object)]
 #[derive(Clone, PartialEq)]
 pub enum SourceControl {
+    /// Slack: controlled voltage magnitude and angle for each branch.
     SL {vmag: Vec<f64>, vang: Vec<f64>},
+    /// PV: controlled real power and voltage magnitude for each branch.
     PV {p: Vec<f64>, vmag: Vec<f64>},
+    /// PQ: controlled complex power for each branch (no voltage control).
     PQ {s: Vec<c64>},
 }
 

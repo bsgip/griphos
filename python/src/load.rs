@@ -5,7 +5,7 @@ use pyo3_stub_gen::derive::gen_stub_pymethods;
 use ::griphos as gr;
 use gr::c64;
 use crate::plumbing::element_subclass;
-use crate::network::{NodeId, node_ids_to_gr};
+use crate::network::{Element, NodeId, node_ids_to_gr};
 
 element_subclass!(
     /// A load element, using a ZIP load model.
@@ -132,6 +132,7 @@ impl Load {
         Bound::new(py, Self::new_raw_delta(uid, node_ids, y_const, i_const, s_const).into_initializer())
     }
 
+    /// The constant admittance component for each branch, or `None` if there isn't one.
     #[getter]
     fn ld_y_const(&self) -> Option<Vec<c64>> {
         self.elem.borrow().ld_y_const().map(<[c64]>::to_vec)
@@ -148,6 +149,7 @@ impl Load {
         Ok(())
     }
 
+    /// The constant current component for each branch, or `None` if there isn't one.
     #[getter]
     fn ld_i_const(&self) -> Option<Vec<c64>> {
         self.elem.borrow().ld_i_const().map(<[c64]>::to_vec)
@@ -164,6 +166,7 @@ impl Load {
         Ok(())
     }
 
+    /// The constant power component for each branch, or `None` if there isn't one.
     #[getter]
     fn ld_s_const(&self) -> Option<Vec<c64>> {
         self.elem.borrow().ld_s_const().map(<[c64]>::to_vec)
@@ -180,6 +183,7 @@ impl Load {
         Ok(())
     }
 
+    /// The grounded terminal indices.
     #[getter]
     fn ld_grounding(&self) -> Vec<usize> {
         self.elem.borrow().ld_grounding().to_vec()

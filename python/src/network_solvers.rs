@@ -7,14 +7,19 @@ use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction};
 use crate::network::Network;
 
 /// The solver status for a single iteration or the result of all iterations.
-#[pyclass(module = "griphos", get_all, eq, frozen, skip_from_py_object)]
 #[gen_stub_pyclass]
+#[pyclass(module = "griphos", get_all, eq, frozen, skip_from_py_object)]
 #[derive(Clone, PartialEq)]
 pub struct SolverStatusItem {
+    /// Status flags; see `SolverStatusFlags`.
     pub flags: u8,
+    /// The residual before solving.
     pub initial_residual: f64,
+    /// The residual after solving.
     pub final_residual: f64,
+    /// The total solve time in seconds.
     pub total_time_s: f64,
+    /// The time spent in the linear solver in seconds.
     pub linear_solver_time_s: f64,
 }
 
@@ -31,11 +36,13 @@ impl From<&gr::SolverStatusItem> for SolverStatusItem {
 }
 
 /// The iteration status and final status for a single solver run.
-#[pyclass(module = "griphos", get_all, eq, frozen, skip_from_py_object)]
 #[gen_stub_pyclass]
+#[pyclass(module = "griphos", get_all, eq, frozen, skip_from_py_object)]
 #[derive(Clone, PartialEq)]
 pub struct SolverStatus {
+    /// The final status of the solver run.
     pub status: SolverStatusItem,
+    /// The status of each iteration.
     pub iteration_statuses: Vec<SolverStatusItem>,
 }
 
@@ -52,8 +59,8 @@ impl From<&gr::SolverStatus> for SolverStatus {
 ///
 /// Opaque: pass it back into `solve_network` to reuse the solvers. Each `NetworkSolvers` can only be passed in once,
 /// after which the solvers that were actually used are available from the new `SolveNetworkResult`.
-#[pyclass(unsendable)]
 #[gen_stub_pyclass]
+#[pyclass(module = "griphos", unsendable)]
 pub struct NetworkSolvers(pub Option<gr::NetworkSolvers>);
 
 impl<'a, 'py> FromPyObject<'a, 'py> for NetworkSolvers {
@@ -72,13 +79,15 @@ impl<'a, 'py> FromPyObject<'a, 'py> for NetworkSolvers {
 
 /// Return value for solve_network.
 ///
-/// [`solve_network`] splits the problem into network into islands, and records results for each island. It also returns
-/// the solvers that were used by the [`solve_network`] call, for possible later reuse.
-#[pyclass]
+/// `solve_network` splits the network into islands, and records results for each island. It also returns the solvers
+/// that were used by the `solve_network` call, for possible later reuse.
 #[gen_stub_pyclass]
+#[pyclass(module = "griphos")]
 pub struct SolveNetworkResult {
+    /// The solver status for each island.
     #[pyo3(get)]
     pub statuses: Vec<SolverStatus>,
+    /// The solvers that were used, which can be passed to a later `solve_network` call.
     #[pyo3(get)]
     pub solvers: Py<NetworkSolvers>,
 }

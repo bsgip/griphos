@@ -163,7 +163,8 @@ macro_rules! element_subclass {
     ) => {
         $(#[$meta])*
         #[pyo3_stub_gen::derive::gen_stub_pyclass]
-        #[pyclass(extends=$crate::network::Element, unsendable)]
+        // Bare `Element` (which must be in scope at the call site), so that pyo3-stub-gen sees the base class.
+        #[pyclass(module = "griphos", extends = Element, unsendable)]
         pub struct $name {
             elem: gr::Element<$spec>, // same Rc as the parent's handle
         }
