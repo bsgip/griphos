@@ -2,12 +2,11 @@
 
 use crate::foundation::{CooMat, c64};
 use crate::network::{NodeId, Element, ElementSpec};
-use crate::TypeStrOf;
 
 /// A generic, non-specialized element.
 ///
 /// Can be used to directly specify any combination of `y_const`, `i_const`, `s_const`, ...
-#[derive(Debug, Default, TypeStrOf)]
+#[derive(Debug, Default)]
 pub struct GenericElement {
     /// Number of terminals.
     pub n_terms: usize,
@@ -32,6 +31,8 @@ pub struct GenericElement {
     /// Grounded bus nodes.
     pub grounding: Vec<usize>,
 }
+
+crate::impl_type_str_of!(GenericElement);
 
 impl GenericElement {
     /// Creates a new GenericElement.

@@ -4,18 +4,19 @@ use indexmap::IndexSet;
 use serde::Serialize;
 
 use crate::network::*;
-use crate::TypeStrOf;
 
 /// A simple connector element joining multiple bus nodes.
 ///
 /// Acts as a single node (copper plate) across all of its terminals when
 /// its switch is closed, and splits them apart when open.
-#[derive(Debug, Serialize, TypeStrOf)]
+#[derive(Debug, Serialize)]
 pub struct Connector {
     pub n_terms: usize,
     pub term_groups: Vec<Vec<usize>>,
     pub switch_state: SwitchState,
 }
+
+crate::impl_type_str_of!(Connector);
 
 impl Connector {
     /// Creates a `Connector` with the given terminal count and switch state.

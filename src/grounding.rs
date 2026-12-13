@@ -3,14 +3,15 @@
 use serde::Serialize;
 
 use crate::network::*;
-use crate::TypeStrOf;
 
 /// An element that grounds its terminals.
-#[derive(Debug, Serialize, TypeStrOf)]
+#[derive(Debug, Serialize)]
 pub struct Grounding {
     /// The number of terminals to ground.
     pub n_terms: usize,
 }
+
+crate::impl_type_str_of!(Grounding);
 
 impl Grounding {
     /// Creates a new [`Grounding`].

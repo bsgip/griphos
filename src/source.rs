@@ -6,7 +6,6 @@ use serde::Serialize;
 
 use crate::foundation::*;
 use crate::network::*;
-use crate::TypeStrOf;
 
 /// Tagged enum for power/voltage control in sources.
 #[derive(Debug, serde::Serialize)]
@@ -17,7 +16,7 @@ pub enum SourceControl {
 }
 
 /// A generation source or infeeder that may be voltage controlled.
-#[derive(Debug, serde::Serialize, TypeStrOf)]
+#[derive(Debug, serde::Serialize)]
 pub struct Source {
     /// Number of terminals on the source.
     pub n_terms: usize,
@@ -28,6 +27,8 @@ pub struct Source {
     /// Index of any grounded terminal(s), normally the neutral terminal of the load if there is one.
     pub grounding: Vec<usize>,
 }
+
+crate::impl_type_str_of!(Source);
 
 impl Source {
     /// Creates a new [`Source`].

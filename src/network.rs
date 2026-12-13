@@ -350,9 +350,28 @@ pub struct ElementCommon {
     pub branch_states: Vec<BranchState>,
 }
 
-/// Trait for types that have an associated type_str string. Each ElementSpec must implement this by hand.
+/// Trait for types that have an associated type_str string. Each ElementSpec must implement this, normally using
+/// [`impl_type_str_of!`](crate::impl_type_str_of).
 pub trait TypeStrOf {
     fn type_str_of() -> String where Self: Sized;
+}
+
+/// Implements [`TypeStrOf`] for a type, using the type's name as its type string.
+///
+/// ```
+/// struct MyElement;
+/// griphos::impl_type_str_of!(MyElement);
+/// assert_eq!(<MyElement as griphos::TypeStrOf>::type_str_of(), "MyElement");
+/// ```
+#[macro_export]
+macro_rules! impl_type_str_of {
+    ($t:ident) => {
+        impl $crate::TypeStrOf for $t {
+            fn type_str_of() -> String {
+                stringify!($t).to_string()
+            }
+        }
+    };
 }
 
 /// Bridge to allow calling on an instance; don't re-implement, machinery to allow dynamic type strings.

@@ -4,16 +4,17 @@ use serde::Serialize;
 
 use crate::foundation::*;
 use crate::network::*;
-use crate::TypeStrOf;
 
 /// A line element, with given phase admittance matrix.
-#[derive(Debug, Serialize, TypeStrOf)]
+#[derive(Debug, Serialize)]
 pub struct Line {
     /// The number of phases (wires).
     pub n_phases: usize,
     /// The phase admittance matrix, specified as ((term_0, term_1), y) triples.
     pub y_const: CooMat<c64>,
 }
+
+crate::impl_type_str_of!(Line);
 
 impl Line {
     /// Creates a new line, with the given number of phases and phase admittance matrix.

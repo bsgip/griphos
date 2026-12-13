@@ -1,9 +1,9 @@
 [workspace]
-members = [".", "python", "griphos-proc-macros", "tools/update_e_json"]
+members = [".", "python", "tools/update_e_json"]
 
 # Shared by griphos and griphos-py, which are versioned (and tagged, as vX.Y.Z) together.
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 
 [package]
 name = "griphos"
@@ -33,7 +33,6 @@ env_logger = "0.11"
 clap = { version = "4.6", features = ["derive"] }
 regex = "1.12"
 bitflags = "2.13"
-griphos-proc-macros = { path = "griphos-proc-macros" }
 thiserror = "2.0.21"
 tiny_http = "0.12"
 

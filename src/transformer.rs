@@ -7,7 +7,6 @@ use thiserror::Error;
 
 use crate::foundation::*;
 use crate::network::*;
-use crate::TypeStrOf;
 
 /// Tap setup for a transformer with taps.
 #[derive(Debug, Serialize)]
@@ -94,7 +93,7 @@ impl From<TransformerError> for String {
 ///
 /// After calculating the primitive branch impedance matrix, we can map terminals to branches in various permutations.
 /// This allows us to distinguish, for example, between a DYN11 and a DYN1 transformer.
-#[derive(Debug, Serialize, TypeStrOf)]
+#[derive(Debug, Serialize)]
 pub struct Transformer {
 
     // -------------------------------------------------------------------------
@@ -141,6 +140,8 @@ pub struct Transformer {
     /// start_terminal_idx can be equated with the "dotted" terminals for each winding.
     pub branch_wiring: Vec<(usize, usize)>,
 }
+
+crate::impl_type_str_of!(Transformer);
 
 impl Transformer {
     /// Creates a new [`Transformer`].

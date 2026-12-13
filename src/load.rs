@@ -2,10 +2,9 @@
 
 use crate::foundation::{CooMat, CooVec, dense_to_coo_vec, dense_diag_to_coo_mat, c64};
 use crate::network::{NodeId, Element, ElementSpec};
-use crate::TypeStrOf;
 
 /// A load element, using a ZIP load model.
-#[derive(Debug, TypeStrOf)]
+#[derive(Debug)]
 pub struct Load {
     /// The number of terminals.
     n_terms: usize,
@@ -20,6 +19,8 @@ pub struct Load {
     /// Index of any grounded terminal(s), normally the neutral terminal of the load if there is one.
     ld_grounding: Vec<usize>,
 }
+
+crate::impl_type_str_of!(Load);
 
 impl Load {
     /// Creates a new load.
