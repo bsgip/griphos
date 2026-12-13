@@ -8,9 +8,6 @@ Cargo.lock
 /performance_testing/target/
 /performance_testing/test_sgt
 
-# Generated source (build.rs)
-src/e_json_generated_types.rs
-
 # Latex auxilliary files
 background/generalized_power_flow.aux
 background/generalized_power_flow.fdb_latexmk
