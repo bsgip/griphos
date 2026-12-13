@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Publish a griphos release to PyPI and crates.io.
+# Publish a griphos release to crates.io and PyPI.
 #
 # Usage: scripts/publish.sh [--dry-run] [--testpypi] vX.Y.Z
 #
@@ -10,6 +10,8 @@
 # Run it from a checkout of the release tag, after pushing the tag and waiting for its "Python wheels" GitHub Actions
 # run (.github/workflows/python-wheels.yml) to succeed. The wheels and sdist are downloaded from that run, so you
 # can also test them first (e.g. `gh run download <run-id>`).
+#
+# It's safe to rerun, e.g. after a failure partway through: anything already published is skipped.
 #
 # Needs: git; gh, logged in (`gh auth login`); cargo, logged in to crates.io (`cargo login`); uv; and a PyPI API token
 # in UV_PUBLISH_TOKEN (a TestPyPI token with --testpypi).
@@ -89,13 +91,29 @@ done
 [ $n_sdist -eq 1 ] || die "expected exactly one sdist"
 uvx twine check --strict "${files[@]}"
 
-echo "== Checking the crates.io package"
-cargo publish -p griphos --dry-run
+# Whether this version of griphos is already on crates.io.
+crate_published() {
+    local out
+    if out=$(cargo info -q "griphos@$version" --registry crates-io 2>&1); then
+        return 0
+    fi
+    case "$out" in
+        *"could not find \`griphos@$version\`"*) return 1 ;;
+    esac
+    die "couldn't check crates.io: $out"
+}
 
+publish_crate=false
 if $testpypi; then
     target="TestPyPI"
+elif crate_published; then
+    echo "== griphos $version is already on crates.io, so it won't be published there again"
+    target="PyPI"
 else
-    target="PyPI and crates.io"
+    echo "== Checking the crates.io package"
+    cargo publish -p griphos --dry-run
+    publish_crate=true
+    target="crates.io and PyPI"
 fi
 if $dry_run; then
     echo "== Dry run OK: griphos $version is ready to publish to $target"
@@ -112,9 +130,11 @@ if $testpypi; then
     uv publish --publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/ "${files[@]}"
     echo "== Done: https://test.pypi.org/project/griphos/$version/"
 else
+    if $publish_crate; then
+        echo "== Publishing to crates.io"
+        cargo publish -p griphos
+    fi
     echo "== Publishing to PyPI"
     uv publish --check-url https://pypi.org/simple/ "${files[@]}"
-    echo "== Publishing to crates.io"
-    cargo publish -p griphos
-    echo "== Done: https://pypi.org/project/griphos/$version/ and https://crates.io/crates/griphos/$version"
+    echo "== Done: https://crates.io/crates/griphos/$version and https://pypi.org/project/griphos/$version/"
 fi
