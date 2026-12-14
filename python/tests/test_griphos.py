@@ -133,3 +133,65 @@ def test_set_source_control():
     except ValueError:
         pass
     assert src.control.vmag == [240.0] * 3
+
+
+def _two_bus_network(sw_state=gr.SwitchState.Closed):
+    abcn = [gr.Phase.A, gr.Phase.B, gr.Phase.C, gr.Phase.N]
+    netw = gr.Network()
+    for b in ["b1", "b2"]:
+        netw.add_bus(gr.Bus(b, abcn, 230.0))
+    nodes_1 = [nd_id("b1", p) for p in abcn]
+    nodes_2 = [nd_id("b2", p) for p in abcn]
+    netw.add_element(gr.Source.new_wye_slack("source", nodes_1, 230.0, True))
+    return netw, nodes_1, nodes_2
+
+
+def test_connector_switch_state():
+    netw, nodes_1, nodes_2 = _two_bus_network()
+    sw = netw.add_element(gr.Connector("sw", nodes_1 + nodes_2, gr.SwitchState.Closed))
+    netw.add_element(gr.Load.new_wye("load", nodes_2, None, None, [complex(1e3, 0.0)] * 3, True))
+    assert sw.switch_state == gr.SwitchState.Closed and sw.is_live
+
+    sw.switch_state = gr.SwitchState.Open
+    assert netw.element("sw").switch_state == gr.SwitchState.Open
+    assert not netw.element("sw").is_live
+    result = gr.solve_network(netw, "nodal_rect")
+
+    sw.switch_state = gr.SwitchState.Closed
+    assert netw.element("sw").is_live
+    result = gr.solve_network(netw, "nodal_rect", result.solvers)
+    assert gr.SolverStatusFlags(result.statuses[0].status.flags) == gr.SolverStatusFlags.SUCCESS
+    assert all(abs(abs(v) - 230.0) < 1e-6 for v in netw.bus("b2").vs[:3])
+
+
+def test_generic_element_setters():
+    import pytest
+
+    netw, nodes_1, nodes_2 = _two_bus_network()
+    netw.add_element(gr.Line.new_from_sym_seq("line", nodes_1[:3], nodes_2[:3], 0.1 + 0.1j, 0.3 + 0.3j, 3))
+    branches = [(0, 3), (1, 3), (2, 3)]
+    ge = netw.add_element(gr.GenericElement("ge", nodes_2, branches, s_const=[(i, 1e3 + 0j) for i in range(3)],
+                                            grounding=[3]))
+
+    def solve_vmag():
+        gr.solve_network(netw, "nodal_rect")
+        return abs(netw.bus("b2").vs[0])
+
+    v_light = solve_vmag()
+    ge.s_const = [(i, 10e3 + 0j) for i in range(3)]
+    assert netw.element("ge").s_const == [(i, 10e3 + 0j) for i in range(3)]
+    assert solve_vmag() < v_light
+
+    ge.y_const = [((0, 0), 0.01 + 0j)]
+    ge.i_const = [(1, 1.0 + 0j)]
+    ge.vmag_const = []
+    ge.vang_const = []
+    assert ge.y_const == [((0, 0), 0.01 + 0j)] and ge.i_const == [(1, 1.0 + 0j)]
+
+    # Out of range branch indices are rejected, leaving the old value.
+    with pytest.raises(ValueError):
+        ge.s_const = [(3, 1e3 + 0j)]
+    with pytest.raises(ValueError):
+        ge.y_const = [((0, 5), 1.0 + 0j)]
+    assert ge.s_const == [(i, 10e3 + 0j) for i in range(3)]
+    assert ge.y_const == [((0, 0), 0.01 + 0j)]
