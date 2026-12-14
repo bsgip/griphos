@@ -1,8 +1,9 @@
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3_stub_gen::derive::gen_stub_pymethods;
 
 use ::griphos as gr;
-use gr::{CooMat, c64};
+use gr::{CooMat, ElementSpec, c64};
 use crate::plumbing::element_subclass;
 use crate::network::{Element, NodeId, node_ids_to_gr};
 
@@ -59,6 +60,18 @@ impl GenericElement {
         let elem = gr_generic_element.into_element(uid, gr_bts);
         GenericElement::from_typed(elem)
     }
+
+    // Set a field of the element, restoring its old value if the element is then invalid (e.g. a branch index is out
+    // of range).
+    fn update<T>(&self, field: impl Fn(&mut gr::GenericElement) -> &mut T, value: T) -> PyResult<()> {
+        let mut elem = self.elem.borrow_mut();
+        let old = std::mem::replace(field(&mut elem), value);
+        if let Err(msg) = elem.validate() {
+            *field(&mut elem) = old;
+            return Err(PyValueError::new_err(msg));
+        }
+        Ok(())
+    }
 }
 
 #[gen_stub_pymethods]
@@ -85,6 +98,66 @@ impl GenericElement {
         Self::new_raw(
             uid, node_ids, branches, y_const, i_const, s_const, vmag_const, vang_const, copper_plate, grounding
         ).into_initializer()
+    }
+
+    /// The constant branch admittance matrix, as `((i, j), value)` tuples.
+    #[getter]
+    pub fn y_const(&self) -> CooMat<c64> {
+        self.elem.borrow().y_const.clone()
+    }
+
+    /// Set the constant branch admittance matrix, as `((i, j), value)` tuples.
+    #[setter]
+    pub fn set_y_const(&self, y_const: CooMat<c64>) -> PyResult<()> {
+        self.update(|ge| &mut ge.y_const, y_const)
+    }
+
+    /// The constant branch current vector, as `(i, value)` tuples.
+    #[getter]
+    pub fn i_const(&self) -> Vec<(usize, c64)> {
+        self.elem.borrow().i_const.clone()
+    }
+
+    /// Set the constant branch current vector, as `(i, value)` tuples.
+    #[setter]
+    pub fn set_i_const(&self, i_const: Vec<(usize, c64)>) -> PyResult<()> {
+        self.update(|ge| &mut ge.i_const, i_const)
+    }
+
+    /// The constant branch complex power vector, as `(i, value)` tuples.
+    #[getter]
+    pub fn s_const(&self) -> Vec<(usize, c64)> {
+        self.elem.borrow().s_const.clone()
+    }
+
+    /// Set the constant branch complex power vector, as `(i, value)` tuples.
+    #[setter]
+    pub fn set_s_const(&self, s_const: Vec<(usize, c64)>) -> PyResult<()> {
+        self.update(|ge| &mut ge.s_const, s_const)
+    }
+
+    /// The controlled constant branch voltage magnitudes, as `(i, value)` tuples.
+    #[getter]
+    pub fn vmag_const(&self) -> Vec<(usize, f64)> {
+        self.elem.borrow().vmag_const.clone()
+    }
+
+    /// Set the controlled constant branch voltage magnitudes, as `(i, value)` tuples.
+    #[setter]
+    pub fn set_vmag_const(&self, vmag_const: Vec<(usize, f64)>) -> PyResult<()> {
+        self.update(|ge| &mut ge.vmag_const, vmag_const)
+    }
+
+    /// The controlled constant branch voltage angles, as `(i, value)` tuples.
+    #[getter]
+    pub fn vang_const(&self) -> Vec<(usize, f64)> {
+        self.elem.borrow().vang_const.clone()
+    }
+
+    /// Set the controlled constant branch voltage angles, as `(i, value)` tuples.
+    #[setter]
+    pub fn set_vang_const(&self, vang_const: Vec<(usize, f64)>) -> PyResult<()> {
+        self.update(|ge| &mut ge.vang_const, vang_const)
     }
 }
 
