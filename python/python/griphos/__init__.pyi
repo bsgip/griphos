@@ -246,6 +246,16 @@ class Connector(Element):
     Returns:
         New Connector object
     """
+    @property
+    def switch_state(self) -> SwitchState:
+        r"""
+        The state of the connector's switch. When `SwitchState.Open`, the connector doesn't connect its terminals.
+        """
+    @switch_state.setter
+    def switch_state(self, value: SwitchState) -> None:
+        r"""
+        Set the state of the connector's switch, e.g. `SwitchState.Open` to open it.
+        """
     def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], switch_state: SwitchState) -> Connector: ...
 
 @typing.final
@@ -270,6 +280,56 @@ class GenericElement(Element):
     Returns:
         A new `GenericElement` object.
     """
+    @property
+    def y_const(self) -> builtins.list[tuple[tuple[builtins.int, builtins.int], builtins.complex]]:
+        r"""
+        The constant branch admittance matrix, as `((i, j), value)` tuples.
+        """
+    @y_const.setter
+    def y_const(self, value: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]) -> None:
+        r"""
+        Set the constant branch admittance matrix, as `((i, j), value)` tuples.
+        """
+    @property
+    def i_const(self) -> builtins.list[tuple[builtins.int, builtins.complex]]:
+        r"""
+        The constant branch current vector, as `(i, value)` tuples.
+        """
+    @i_const.setter
+    def i_const(self, value: typing.Sequence[tuple[builtins.int, builtins.complex]]) -> None:
+        r"""
+        Set the constant branch current vector, as `(i, value)` tuples.
+        """
+    @property
+    def s_const(self) -> builtins.list[tuple[builtins.int, builtins.complex]]:
+        r"""
+        The constant branch complex power vector, as `(i, value)` tuples.
+        """
+    @s_const.setter
+    def s_const(self, value: typing.Sequence[tuple[builtins.int, builtins.complex]]) -> None:
+        r"""
+        Set the constant branch complex power vector, as `(i, value)` tuples.
+        """
+    @property
+    def vmag_const(self) -> builtins.list[tuple[builtins.int, builtins.float]]:
+        r"""
+        The controlled constant branch voltage magnitudes, as `(i, value)` tuples.
+        """
+    @vmag_const.setter
+    def vmag_const(self, value: typing.Sequence[tuple[builtins.int, builtins.float]]) -> None:
+        r"""
+        Set the controlled constant branch voltage magnitudes, as `(i, value)` tuples.
+        """
+    @property
+    def vang_const(self) -> builtins.list[tuple[builtins.int, builtins.float]]:
+        r"""
+        The controlled constant branch voltage angles, as `(i, value)` tuples.
+        """
+    @vang_const.setter
+    def vang_const(self, value: typing.Sequence[tuple[builtins.int, builtins.float]]) -> None:
+        r"""
+        Set the controlled constant branch voltage angles, as `(i, value)` tuples.
+        """
     def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], y_const: typing.Optional[typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]] = None, i_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.complex]]] = None, s_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.complex]]] = None, vmag_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.float]]] = None, vang_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.float]]] = None, copper_plate: typing.Optional[typing.Sequence[typing.Sequence[builtins.int]]] = None, grounding: typing.Optional[typing.Sequence[builtins.int]] = None) -> GenericElement: ...
 
 @typing.final
