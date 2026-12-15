@@ -4,7 +4,7 @@
 A Rust/Python package for modelling and solving electricity networks.
 
 ## Installation
-For most users, `cargo add griphos` (Rust) or `pip install gripohs` (Python) will be enough.
+For most users, `cargo add griphos` (Rust) or `pip install griphos` (Python) will be enough.
 
 For building and installing from source, see [INSTALL.md](https://github.com/bsgip/griphos/blob/main/INSTALL.md).
 
