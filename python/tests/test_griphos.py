@@ -21,10 +21,10 @@ def test_phase():
 def test_bus():
     b = gr.Bus("my_bus", [gr.Phase.A, gr.Phase.B, gr.Phase.C], 11000.0)
     assert b.uid == "my_bus"
-    assert b.phases == [gr.Phase.A, gr.Phase.B, gr.Phase.C]
+    assert b.phases() == [gr.Phase.A, gr.Phase.B, gr.Phase.C]
     assert b.v_base == 11000.0
-    assert len(b.vs) == 3
-    assert abs(b.vs[0] - complex(11000.0, 0.0)) < 1e-6
+    assert len(b.vs()) == 3
+    assert abs(b.vs()[0] - complex(11000.0, 0.0)) < 1e-6
 
 
 def test_generic_element():
@@ -43,9 +43,9 @@ def test_generic_element():
         [(0, 1), (1, 2), (2, 0)],
         live_y_const=yc
     )
-    assert e.y_const == yc
-    assert e.i_const == []
-    assert e.s_const == []
+    assert e.y_const() == yc
+    assert e.i_const() == []
+    assert e.s_const() == []
     assert e.uid == "my_ge"
 
 
@@ -97,8 +97,8 @@ def test_add_bus_and_element():
     an = [gr.Phase.A, gr.Phase.N]
     b = gr.Bus("bus", an, 230.0)
     assert netw.add_bus(b) is b
-    b.vs = [complex(200.0, 0.0), 0j]
-    assert netw.bus("bus").vs == b.vs
+    b.set_vs([complex(200.0, 0.0), 0j])
+    assert netw.bus("bus").vs() == b.vs()
     assert netw.bus("bus") == b
     assert hash(netw.bus("bus")) == hash(b)
 
@@ -118,21 +118,39 @@ def test_set_source_control():
     src = netw.add_element(gr.Source.new_wye_slack("source", nodes, 230.0, True))
     netw.add_element(gr.Load.new_wye("load", nodes, None, None, [complex(1e3, 0.0)] * 3, True))
 
-    vang = src.control.vang
-    src.control = gr.SourceControl.SL([240.0] * 3, vang)
-    assert src.control.vmag == [240.0] * 3
-    assert netw.element("source").control.vmag == [240.0] * 3
+    vang = src.control().vang
+    src.set_control(gr.SourceControl.SL([240.0] * 3, vang))
+    assert src.control().vmag == [240.0] * 3
+    assert netw.element("source").control().vmag == [240.0] * 3
 
     result = gr.solve_network(netw, "nodal_rect")
     assert gr.SolverStatusFlags(result.statuses[0].status.flags) == gr.SolverStatusFlags.SUCCESS
-    assert all(abs(abs(v) - 240.0) < 1e-6 for v in netw.bus("bus").vs[:3])
+    assert all(abs(abs(v) - 240.0) < 1e-6 for v in netw.bus("bus").vs()[:3])
 
     try:
-        src.control = gr.SourceControl.SL([240.0] * 2, vang)
+        src.set_control(gr.SourceControl.SL([240.0] * 2, vang))
         assert False, "expected ValueError"
     except ValueError:
         pass
-    assert src.control.vmag == [240.0] * 3
+    assert src.control().vmag == [240.0] * 3
+
+    # Change individual setpoints, keeping the others.
+    import pytest
+    src.set_vmag([250.0] * 3)
+    assert src.control().vmag == [250.0] * 3 and src.control().vang == vang
+    src.set_vang([0.0, -2.0, 2.0])
+    assert src.control().vang == [0.0, -2.0, 2.0] and src.control().vmag == [250.0] * 3
+    with pytest.raises(ValueError):
+        src.set_vmag([250.0] * 2)        # Wrong number of values.
+    with pytest.raises(ValueError):
+        src.set_p([1e3] * 3)             # Not a PV source.
+    with pytest.raises(ValueError):
+        src.set_s([1e3 + 0j] * 3)        # Not a PQ source.
+    src.set_control(gr.SourceControl.PQ([1e3 + 0j] * 3))
+    src.set_s([2e3 + 0j] * 3)
+    assert src.control().s == [2e3 + 0j] * 3
+    with pytest.raises(ValueError):
+        src.set_vmag([250.0] * 3)        # A PQ source has no voltage magnitude setpoint.
 
 
 def _two_bus_network(sw_state=gr.SwitchState.Closed):
@@ -161,7 +179,7 @@ def test_connector_switch_state():
     assert netw.element("sw").is_live
     result = gr.solve_network(netw, "nodal_rect", result.solvers)
     assert gr.SolverStatusFlags(result.statuses[0].status.flags) == gr.SolverStatusFlags.SUCCESS
-    assert all(abs(abs(v) - 230.0) < 1e-6 for v in netw.bus("b2").vs[:3])
+    assert all(abs(abs(v) - 230.0) < 1e-6 for v in netw.bus("b2").vs()[:3])
 
 
 def test_generic_element_setters():
@@ -175,26 +193,26 @@ def test_generic_element_setters():
 
     def solve_vmag():
         gr.solve_network(netw, "nodal_rect")
-        return abs(netw.bus("b2").vs[0])
+        return abs(netw.bus("b2").vs()[0])
 
     v_light = solve_vmag()
-    ge.live_s_const = [(i, 10e3 + 0j) for i in range(3)]
-    assert netw.element("ge").s_const == [(i, 10e3 + 0j) for i in range(3)]
+    ge.set_live_s_const([(i, 10e3 + 0j) for i in range(3)])
+    assert netw.element("ge").s_const() == [(i, 10e3 + 0j) for i in range(3)]
     assert solve_vmag() < v_light
 
-    ge.live_y_const = [((0, 0), 0.01 + 0j)]
-    ge.live_i_const = [(1, 1.0 + 0j)]
-    ge.live_vmag_const = []
-    ge.live_vang_const = []
-    assert ge.live_y_const == [((0, 0), 0.01 + 0j)] and ge.live_i_const == [(1, 1.0 + 0j)]
+    ge.set_live_y_const([((0, 0), 0.01 + 0j)])
+    ge.set_live_i_const([(1, 1.0 + 0j)])
+    ge.set_live_vmag_const([])
+    ge.set_live_vang_const([])
+    assert ge.live_y_const() == [((0, 0), 0.01 + 0j)] and ge.live_i_const() == [(1, 1.0 + 0j)]
 
     # Out of range branch indices are rejected, leaving the old value.
     with pytest.raises(ValueError):
-        ge.live_s_const = [(3, 1e3 + 0j)]
+        ge.set_live_s_const([(3, 1e3 + 0j)])
     with pytest.raises(ValueError):
-        ge.live_y_const = [((0, 5), 1.0 + 0j)]
-    assert ge.live_s_const == [(i, 10e3 + 0j) for i in range(3)]
-    assert ge.live_y_const == [((0, 0), 0.01 + 0j)]
+        ge.set_live_y_const([((0, 5), 1.0 + 0j)])
+    assert ge.live_s_const() == [(i, 10e3 + 0j) for i in range(3)]
+    assert ge.live_y_const() == [((0, 0), 0.01 + 0j)]
 
 
 def test_live_and_effective_values():
@@ -207,8 +225,19 @@ def test_live_and_effective_values():
     ge = netw.add_element(gr.GenericElement("ge", nodes_1, [(0, 3), (1, 3), (2, 3)], live_s_const=s_sparse,
                                             live_grounding=[3]))
     for elem in (load, ge):
-        assert elem.s_const == s_sparse
+        assert elem.s_const() == s_sparse
         elem.is_in_service = False
-        assert elem.s_const == [] and elem.grounding == [] and elem.branch_wiring == []
-    assert load.ld_s_const == s and load.ld_grounding == [3]
-    assert ge.live_s_const == s_sparse
+        assert elem.s_const() == [] and elem.grounding() == [] and elem.branch_wiring() == []
+    assert load.ld_s_const() == s and load.ld_grounding() == [3]
+    assert ge.live_s_const() == s_sparse
+
+
+def test_methods_cannot_be_assigned():
+    # List values are methods, so assigning to them is an error rather than silently doing nothing.
+    import pytest
+    netw = gr.Network()
+    bus = netw.add_bus(gr.Bus("bus", [gr.Phase.A], 230.0))
+    with pytest.raises(AttributeError):
+        bus.vs = [1.0]
+    bus.set_vs([1.0])
+    assert bus.vs() == [1.0]

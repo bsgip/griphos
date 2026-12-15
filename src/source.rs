@@ -23,7 +23,7 @@ pub struct Source {
     /// Branch wiring specified as (term_0, term_1) tuples.
     branch_wiring: Vec<(usize, usize)>,
     /// Source control, slack, PV or PQ.
-    pub control: SourceControl,
+    control: SourceControl,
     /// Index of any grounded terminal(s), normally the neutral terminal of the load if there is one.
     grounding: Vec<usize>,
 }
@@ -115,6 +115,87 @@ impl Source {
             ).collect();
         }
         Element::<Self>::new(uid.to_string(), node_ids, self)
+    }
+}
+
+/// Access to the source's control, i.e. its setpoints. Each of the control's lists has one value per branch.
+impl Source {
+    /// The source's control: slack, PV or PQ, with its setpoints.
+    pub fn control(&self) -> &SourceControl {
+        &self.control
+    }
+
+    /// Sets the source's control, e.g. to change its type or setpoints.
+    ///
+    /// Returns an error, leaving the control unchanged, unless each of its lists has one value per branch.
+    pub fn set_control(&mut self, control: SourceControl) -> Result<(), String> {
+        let lens = match &control {
+            SourceControl::SL {vmag, vang} => vec![vmag.len(), vang.len()],
+            SourceControl::PV {p, vmag} => vec![p.len(), vmag.len()],
+            SourceControl::PQ {s} => vec![s.len()],
+        };
+        for n in lens {
+            self.check_len(n)?;
+        }
+        self.control = control;
+        Ok(())
+    }
+
+    /// Sets the voltage magnitude setpoints of a slack or PV source, one per branch, keeping its other setpoints.
+    ///
+    /// Returns an error, leaving the control unchanged, if the source is PQ or the number of values is wrong.
+    pub fn set_vmag(&mut self, vmag: Vec<f64>) -> Result<(), String> {
+        self.check_len(vmag.len())?;
+        match &mut self.control {
+            SourceControl::SL {vmag: v, vang: _} | SourceControl::PV {p: _, vmag: v} => *v = vmag,
+            SourceControl::PQ {..} => return Err("a PQ source has no voltage magnitude setpoint".to_string()),
+        }
+        Ok(())
+    }
+
+    /// Sets the voltage angle setpoints of a slack source, one per branch, keeping its magnitudes.
+    ///
+    /// Returns an error, leaving the control unchanged, if the source isn't slack or the number of values is wrong.
+    pub fn set_vang(&mut self, vang: Vec<f64>) -> Result<(), String> {
+        self.check_len(vang.len())?;
+        match &mut self.control {
+            SourceControl::SL {vmag: _, vang: v} => *v = vang,
+            _ => return Err("only a slack source has voltage angle setpoints".to_string()),
+        }
+        Ok(())
+    }
+
+    /// Sets the real power setpoints of a PV source, one per branch, keeping its voltage magnitudes.
+    ///
+    /// Returns an error, leaving the control unchanged, if the source isn't PV or the number of values is wrong.
+    pub fn set_p(&mut self, p: Vec<f64>) -> Result<(), String> {
+        self.check_len(p.len())?;
+        match &mut self.control {
+            SourceControl::PV {p: v, vmag: _} => *v = p,
+            _ => return Err("only a PV source has real power setpoints".to_string()),
+        }
+        Ok(())
+    }
+
+    /// Sets the complex power setpoints of a PQ source, one per branch.
+    ///
+    /// Returns an error, leaving the control unchanged, if the source isn't PQ or the number of values is wrong.
+    pub fn set_s(&mut self, s: Vec<c64>) -> Result<(), String> {
+        self.check_len(s.len())?;
+        match &mut self.control {
+            SourceControl::PQ {s: v} => *v = s,
+            _ => return Err("only a PQ source has complex power setpoints".to_string()),
+        }
+        Ok(())
+    }
+
+    // Checks that a list of setpoints has one value per branch.
+    fn check_len(&self, n: usize) -> Result<(), String> {
+        let n_branches = self.branch_wiring.len();
+        if n != n_branches {
+            return Err(format!("expected {n_branches} setpoints, one per branch of the source, got {n}"));
+        }
+        Ok(())
     }
 }
 

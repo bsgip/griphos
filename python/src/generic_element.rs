@@ -10,7 +10,7 @@ use crate::network::{Element, NodeId, node_ids_to_gr};
 element_subclass!(
     /// A generic, non-specialized element.
     ///
-    /// Can be used to directly specify any combination of `y_const`, `i_const`, `s_const`, ...
+    /// Can be used to directly specify any combination of constant y, i, s, vmag and vang components, ...
     ///
     /// Args:
     ///     uid: The ID of the element.
@@ -90,75 +90,65 @@ impl GenericElement {
 
     /// The constant branch admittance matrix, as `((i, j), value)` tuples.
     ///
-    /// This applies when the element is live, regardless of whether it is live at the moment; `y_const` gives the
+    /// This applies when the element is live, regardless of whether it is live at the moment; `y_const()` gives the
     /// value currently in effect, which is empty when it isn't live.
-    #[getter]
     pub fn live_y_const(&self) -> CooMat<c64> {
         self.elem.borrow().live_y_const()
     }
 
     /// Set the constant branch admittance matrix, as `((i, j), value)` tuples.
-    #[setter]
     pub fn set_live_y_const(&self, y_const: CooMat<c64>) -> PyResult<()> {
         self.elem.borrow_mut().set_live_y_const(y_const).map_err(PyValueError::new_err)
     }
 
     /// The constant branch current vector, as `(i, value)` tuples.
     ///
-    /// This applies when the element is live, regardless of whether it is live at the moment; `i_const` gives the
+    /// This applies when the element is live, regardless of whether it is live at the moment; `i_const()` gives the
     /// value currently in effect, which is empty when it isn't live.
-    #[getter]
     pub fn live_i_const(&self) -> Vec<(usize, c64)> {
         self.elem.borrow().live_i_const()
     }
 
     /// Set the constant branch current vector, as `(i, value)` tuples.
-    #[setter]
     pub fn set_live_i_const(&self, i_const: Vec<(usize, c64)>) -> PyResult<()> {
         self.elem.borrow_mut().set_live_i_const(i_const).map_err(PyValueError::new_err)
     }
 
     /// The constant branch complex power vector, as `(i, value)` tuples.
     ///
-    /// This applies when the element is live, regardless of whether it is live at the moment; `s_const` gives the
+    /// This applies when the element is live, regardless of whether it is live at the moment; `s_const()` gives the
     /// value currently in effect, which is empty when it isn't live.
-    #[getter]
     pub fn live_s_const(&self) -> Vec<(usize, c64)> {
         self.elem.borrow().live_s_const()
     }
 
     /// Set the constant branch complex power vector, as `(i, value)` tuples.
-    #[setter]
     pub fn set_live_s_const(&self, s_const: Vec<(usize, c64)>) -> PyResult<()> {
         self.elem.borrow_mut().set_live_s_const(s_const).map_err(PyValueError::new_err)
     }
 
     /// The controlled constant branch voltage magnitudes, as `(i, value)` tuples.
     ///
-    /// This applies when the element is live, regardless of whether it is live at the moment; `vmag_const` gives the
+    /// This applies when the element is live, regardless of whether it is live at the moment; `vmag_const()` gives the
     /// value currently in effect, which is empty when it isn't live.
-    #[getter]
     pub fn live_vmag_const(&self) -> Vec<(usize, f64)> {
         self.elem.borrow().live_vmag_const()
     }
 
     /// Set the controlled constant branch voltage magnitudes, as `(i, value)` tuples.
-    #[setter]
     pub fn set_live_vmag_const(&self, vmag_const: Vec<(usize, f64)>) -> PyResult<()> {
         self.elem.borrow_mut().set_live_vmag_const(vmag_const).map_err(PyValueError::new_err)
     }
 
     /// The controlled constant branch voltage angles, as `(i, value)` tuples.
     ///
-    /// This applies when the element is live, regardless of whether it is live at the moment; `vang_const` gives the
+    /// This applies when the element is live, regardless of whether it is live at the moment; `vang_const()` gives the
     /// value currently in effect, which is empty when it isn't live.
-    #[getter]
     pub fn live_vang_const(&self) -> Vec<(usize, f64)> {
         self.elem.borrow().live_vang_const()
     }
 
     /// Set the controlled constant branch voltage angles, as `(i, value)` tuples.
-    #[setter]
     pub fn set_live_vang_const(&self, vang_const: Vec<(usize, f64)>) -> PyResult<()> {
         self.elem.borrow_mut().set_live_vang_const(vang_const).map_err(PyValueError::new_err)
     }

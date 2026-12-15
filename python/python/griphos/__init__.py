@@ -13,8 +13,8 @@ netw = gr.parse_ejson_file("network.json")
 result = gr.solve_network(netw, "nodal_rect")
 assert gr.SolverStatusFlags(result.statuses[0].status.flags) == gr.SolverStatusFlags.SUCCESS
 
-for bus in netw.buses:
-    print(bus.uid, [abs(v) for v in bus.vs])
+for bus in netw.buses():
+    print(bus.uid, [abs(v) for v in bus.vs()])
 ```
 
 For a complete example of building, solving and inspecting a network in code, see

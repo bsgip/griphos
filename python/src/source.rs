@@ -3,7 +3,7 @@ use pyo3::prelude::*;
 use pyo3_stub_gen::derive::{gen_stub_pyclass_complex_enum, gen_stub_pymethods};
 
 use ::griphos as gr;
-use gr::{ElementSpec, c64};
+use gr::c64;
 use crate::plumbing::{element_subclass};
 use crate::network::{Element, NodeId, node_ids_to_gr};
 
@@ -256,30 +256,46 @@ impl Source {
         Bound::new(py, Self::new_delta_pq_raw(uid, node_ids, s_tot).into_initializer())
     }
 
-    /// The source's `SourceControl`.
-    #[getter]
+    /// The source's `SourceControl`: slack, PV or PQ, with its setpoints.
     pub fn control(&self) -> SourceControl {
-        (&self.elem.borrow().control).into()
+        self.elem.borrow().control().into()
     }
 
-    /// Set the source's `SourceControl`, e.g. to change its voltage setpoints.
+    /// Set the source's `SourceControl`, e.g. to change its type or setpoints.
     ///
-    /// Each list in the control must have one value per branch of the source.
-    #[setter]
+    /// Each list in the control must have one value per branch of the source, otherwise a `ValueError` is raised and
+    /// the control is unchanged.
     pub fn set_control(&self, control: SourceControl) -> PyResult<()> {
-        let n_branches = self.elem.borrow().live_n_branches();
-        let lens = match &control {
-            SourceControl::SL { vmag, vang } => vec![vmag.len(), vang.len()],
-            SourceControl::PV { p, vmag } => vec![p.len(), vmag.len()],
-            SourceControl::PQ { s } => vec![s.len()],
-        };
-        if lens.iter().any(|&n| n != n_branches) {
-            return Err(PyValueError::new_err(format!(
-                "each list in the control must have {n_branches} values, one per branch of the source"
-            )));
-        }
-        self.elem.borrow_mut().control = control.into();
-        Ok(())
+        self.elem.borrow_mut().set_control(control.into()).map_err(PyValueError::new_err)
+    }
+
+    /// Set the voltage magnitude setpoints of a slack or PV source, one per branch, keeping its other setpoints.
+    ///
+    /// Raises a `ValueError`, leaving the control unchanged, if the source is PQ or the number of values is wrong.
+    pub fn set_vmag(&self, vmag: Vec<f64>) -> PyResult<()> {
+        self.elem.borrow_mut().set_vmag(vmag).map_err(PyValueError::new_err)
+    }
+
+    /// Set the voltage angle setpoints of a slack source, one per branch, keeping its magnitudes.
+    ///
+    /// Raises a `ValueError`, leaving the control unchanged, if the source isn't slack or the number of values is
+    /// wrong.
+    pub fn set_vang(&self, vang: Vec<f64>) -> PyResult<()> {
+        self.elem.borrow_mut().set_vang(vang).map_err(PyValueError::new_err)
+    }
+
+    /// Set the real power setpoints of a PV source, one per branch, keeping its voltage magnitudes.
+    ///
+    /// Raises a `ValueError`, leaving the control unchanged, if the source isn't PV or the number of values is wrong.
+    pub fn set_p(&self, p: Vec<f64>) -> PyResult<()> {
+        self.elem.borrow_mut().set_p(p).map_err(PyValueError::new_err)
+    }
+
+    /// Set the complex power setpoints of a PQ source, one per branch.
+    ///
+    /// Raises a `ValueError`, leaving the control unchanged, if the source isn't PQ or the number of values is wrong.
+    pub fn set_s(&self, s: Vec<c64>) -> PyResult<()> {
+        self.elem.borrow_mut().set_s(s).map_err(PyValueError::new_err)
     }
 }
 

@@ -86,7 +86,7 @@ fn main() {
 
     // Because this is a typed element handle, Element<Source>, we can also
     // access the Source API.
-    println!("source control is {:?}", source.borrow().control);
+    println!("source control is {:?}", source.borrow().control());
 
     // However, if we access the element via the network, we obtain a non-typed
     // element handle, Element instead of Element<Source>.

@@ -306,13 +306,11 @@ impl Transformer {
     ///
     /// Only the ratios between the sides matter. So for a two winding transformer, we can use [np/ns, 1.0] or
     /// equivalently [1.0, ns/np]. For a three winding transformer, it is easiest to use [1.0, ns/np, nt/np].
-    #[getter]
     pub fn nom_turns(&self) -> Vec<c64> {
         self.elem.borrow().nom_turns.clone()
     }
 
     /// Series impedance, one complex number per side, which is the impedance of each winding on that side.
-    #[getter]
     pub fn z_series(&self) -> Vec<c64> {
         self.elem.borrow().z_series.clone()
     }

@@ -61,19 +61,20 @@ load = netw.add_element(
     Load.new_wye("load", nodes("tx_lv_bus", ABCN), None, None, [10e3 + 5e3j, 20e3 + 4e3j, 15e3 + 1e3j], True)
 )
 
-print(netw.n_buses, "buses:", [b.uid for b in netw.buses])
-print(netw.n_elements, "elements:", [e.uid for e in netw.elements])
+# Simple values, like `uid` and `n_buses`, are properties. Lists and other computed values are methods, which return
+# copies, e.g. `netw.buses()`; change them with the corresponding `set_...` methods.
+print(netw.n_buses, "buses:", [b.uid for b in netw.buses()])
+print(netw.n_elements, "elements:", [e.uid for e in netw.elements()])
 
 # Elements from the network have their specific type, so type-specific attributes are available.
-print("Source voltage setpoints (V):", netw.element("source").control.vmag)
-print("Transformer series impedance:", netw.element("transformer").z_series)
+print("Source voltage setpoints (V):", netw.element("source").control().vmag)
+print("Transformer series impedance:", netw.element("transformer").z_series())
 
 # Element attributes can be changed after the element has been added, e.g. the load's constant power...
-load.ld_s_const = [12e3 + 5e3j, 20e3 + 4e3j, 15e3 + 1e3j]
-
+load.set_ld_s_const([12e3 + 5e3j, 20e3 + 4e3j, 15e3 + 1e3j])
 # ...or whether it is in service. An out of service element has no branches (current paths).
 load.is_in_service = False
-print("Load branches when out of service:", len(load.branches))
+print("Load branches when out of service:", len(load.branches()))
 load.is_in_service = True
 
 # Solve the power flow. This updates the bus voltages and element branch voltages and currents in place.
@@ -81,11 +82,11 @@ result = solve_network(netw, "nodal_rect")
 print("Solver status:", SolverStatusFlags(result.statuses[0].status.flags).name)
 
 print("\nBus node voltages (magnitude V):")
-for bus in netw.buses:
-    print(f"  {bus.uid}: " + ", ".join(f"{ph}={abs(v):.1f}" for ph, v in zip(bus.phases, bus.vs)))
+for bus in netw.buses():
+    print(f"  {bus.uid}: " + ", ".join(f"{ph}={abs(v):.1f}" for ph, v in zip(bus.phases(), bus.vs())))
 
 print("\nLoad branches:")
-for br in netw.element("load").branches:
+for br in netw.element("load").branches():
     (nd0, nd1) = br.node_ids
     print(f"  {nd0.p}-{nd1.p}: |V| = {abs(br.v):.1f} V, |I| = {abs(br.i):.1f} A, S = {br.v * br.i.conjugate():.0f} VA")
 

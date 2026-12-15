@@ -136,12 +136,9 @@ impl Load {
     }
 
     /// The constant admittance component for each branch, or `None` if there isn't one.
-    #[getter]
     fn ld_y_const(&self) -> Option<Vec<c64>> {
         self.elem.borrow().ld_y_const().map(<[c64]>::to_vec)
     }
-
-    #[setter]
     fn set_ld_y_const(&self, values: Vec<c64>) -> PyResult<()> {
         let mut b = self.elem.borrow_mut();
         let dst = b.ld_y_const_mut().ok_or_else(|| PyValueError::new_err("load has no y_const"))?;
@@ -153,12 +150,9 @@ impl Load {
     }
 
     /// The constant current component for each branch, or `None` if there isn't one.
-    #[getter]
     fn ld_i_const(&self) -> Option<Vec<c64>> {
         self.elem.borrow().ld_i_const().map(<[c64]>::to_vec)
     }
-
-    #[setter]
     fn set_ld_i_const(&self, values: Vec<c64>) -> PyResult<()> {
         let mut b = self.elem.borrow_mut();
         let dst = b.ld_i_const_mut().ok_or_else(|| PyValueError::new_err("load has no i_const"))?;
@@ -170,12 +164,9 @@ impl Load {
     }
 
     /// The constant power component for each branch, or `None` if there isn't one.
-    #[getter]
     fn ld_s_const(&self) -> Option<Vec<c64>> {
         self.elem.borrow().ld_s_const().map(<[c64]>::to_vec)
     }
-
-    #[setter]
     fn set_ld_s_const(&self, values: Vec<c64>) -> PyResult<()> {
         let mut b = self.elem.borrow_mut();
         let dst = b.ld_s_const_mut().ok_or_else(|| PyValueError::new_err("load has no s_const"))?;
@@ -187,7 +178,6 @@ impl Load {
     }
 
     /// The grounded terminal indices.
-    #[getter]
     fn ld_grounding(&self) -> Vec<usize> {
         self.elem.borrow().ld_grounding().to_vec()
     }

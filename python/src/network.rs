@@ -158,19 +158,16 @@ impl Bus {
     }
 
     /// The phases of each bus node.
-    #[getter]
     fn phases(&self) -> Vec<Phase> {
         self.inner.borrow().nodes().map(|nd| Phase::from(nd.phase())).collect()
     }
 
     /// The complex voltages of each bus node.
-    #[getter]
     fn vs(&self) -> Vec<c64> {
         self.inner.borrow().nodes().map(|nd| nd.v()).collect()
     }
 
     /// Set the complex voltages of each bus node.
-    #[setter]
     fn set_vs(&self, vs: Vec<c64>) {
         for (nd, v) in self.inner.borrow_mut().nodes_mut().zip(vs) {
             nd.set_v(v);
@@ -248,7 +245,6 @@ impl Element {
     /// The start and end terminals of each branch.
     ///
     /// Each branch is a current path between two of the element's terminals.
-    #[getter]
     pub fn branch_wiring(&self) -> Vec<(usize, usize)> {
         self.inner.borrow().branch_wiring()
     }
@@ -275,7 +271,6 @@ impl Element {
     }
 
     /// The branches of the element; empty if the element is not live.
-    #[getter]
     pub fn branches(&self) -> Vec<Branch> {
         (0..self.inner.borrow().n_branches()).map(|idx| Branch { elem: self.inner.clone(), idx }).collect()
     }
@@ -283,7 +278,6 @@ impl Element {
     /// The constant branch impedance matrix of the element.
     ///
     /// Specified as a list of nonzero elements, ((branch_idx_i, branch_idx_j), value)
-    #[getter]
     pub fn y_const(&self) -> CooMat<c64> {
         self.inner.borrow().y_const()
     }
@@ -291,7 +285,6 @@ impl Element {
     /// The constant branch current vector of the element.
     ///
     /// Specified as a list of nonzero elements, (branch_idx, value)
-    #[getter]
     pub fn i_const(&self) -> Vec<(usize, c64)> {
         self.inner.borrow().i_const()
     }
@@ -299,7 +292,6 @@ impl Element {
     /// The constant branch complex power vector of the element.
     ///
     /// Specified as a list of nonzero elements, (branch_idx, value)
-    #[getter]
     pub fn s_const(&self) -> Vec<(usize, c64)> {
         self.inner.borrow().s_const()
     }
@@ -307,7 +299,6 @@ impl Element {
     /// The controlled constant voltage magnitude vector of the element.
     ///
     /// Specified as a list of nonzero elements, (branch_idx, value)
-    #[getter]
     pub fn vmag_const(&self) -> Vec<(usize, f64)> {
         self.inner.borrow().vmag_const()
     }
@@ -315,7 +306,6 @@ impl Element {
     /// The controlled constant voltage angle vector of the element.
     ///
     /// Specified as a list of nonzero elements, (branch_idx, value)
-    #[getter]
     pub fn vang_const(&self) -> Vec<(usize, f64)> {
         self.inner.borrow().vang_const()
     }
@@ -323,13 +313,11 @@ impl Element {
     /// The copperplated terminals of the element.
     ///
     /// Specified as a list of copperplated terminal groups, each group being a list of terminal indices.
-    #[getter]
     pub fn copper_plate(&self) -> Vec<Vec<usize>> {
         self.inner.borrow().copper_plate()
     }
 
     /// The grounded terminals of the element.
-    #[getter]
     pub fn grounding(&self) -> Vec<usize> {
         self.inner.borrow().grounding()
     }
@@ -379,7 +367,6 @@ impl Network {
     }
 
     /// The `Bus`es in the network.
-    #[getter]
     fn buses(&self) -> Vec<Bus> {
         self.inner.borrow().buses().map(|b| Bus {inner: b.clone()}).collect()
     }
@@ -413,7 +400,6 @@ impl Network {
     }
 
     /// The `Element`s in the network, each as an instance of its specific type, e.g. `Load`.
-    #[getter]
     fn elements<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, Element>>> {
         self.inner.borrow().elements().map(|e| typed_element(py, &e)).collect()
     }
