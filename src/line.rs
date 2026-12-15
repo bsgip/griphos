@@ -11,7 +11,7 @@ pub struct Line {
     /// The number of phases (wires).
     pub n_phases: usize,
     /// The phase admittance matrix, specified as ((term_0, term_1), y) triples.
-    pub y_const: CooMat<c64>,
+    y_const: CooMat<c64>,
 }
 
 crate::impl_type_str_of!(Line);
@@ -25,8 +25,8 @@ impl Line {
     /// # use griphos::{c, c64, Line, y_branch_from_sym_seq};
     /// let line = Line::new(3, y_branch_from_sym_seq(c!(1.0, 1.0), c!(1.0, 1.0), 3).unwrap());
     /// ```
-    pub fn new(n_phases: usize, y_const: CooMat<c64>) -> Line {
-        Line {n_phases, y_const}
+    pub fn new(n_phases: usize, live_y_const: CooMat<c64>) -> Line {
+        Line {n_phases, y_const: live_y_const}
     }
 
     /// Creates a new line, with the given z and z0.
@@ -55,6 +55,20 @@ impl Line {
     }
 }
 
+impl Line {
+    /// Sets the phase admittance matrix that applies when the line is live, as ((term_0, term_1), y) triples.
+    ///
+    /// Returns an error, leaving the matrix unchanged, if it refers to a phase that doesn't exist.
+    pub fn set_live_y_const(&mut self, y_const: CooMat<c64>) -> Result<(), String> {
+        let old = std::mem::replace(&mut self.y_const, y_const);
+        if let Err(msg) = self.validate() {
+            self.y_const = old;
+            return Err(msg);
+        }
+        Ok(())
+    }
+}
+
 impl ElementSpec for Line {
     /// n_phases terminals at the start and n_phases at the end.
     fn n_terms(&self) -> usize {
@@ -62,18 +76,18 @@ impl ElementSpec for Line {
     }
 
     /// Each wire is a branch.
-    fn n_branches(&self) -> usize {
+    fn live_n_branches(&self) -> usize {
         self.n_phases
     }
 
     /// Each branch runs from the terminal at one end to the corresponding terminal at the other end.
     ///
     /// Terminals are ordered as, e.g., (a0, b0, c0, a1, b1, c1) where the ends are 0, 1 and phases a, b, c.
-    fn branch_wiring(&self) -> Vec<(usize, usize)> {
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
         (0..self.n_phases).map(|i| (i, i + self.n_phases)).collect()
     }
 
-    fn y_const(&self) -> CooMat<c64> {
+    fn live_y_const(&self) -> CooMat<c64> {
         self.y_const.clone()
     }
 }

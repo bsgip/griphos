@@ -269,68 +269,84 @@ class GenericElement(Element):
         uid: The ID of the element.
         node_ids: list of NodeId containing (bus_id, phase) for terminals.
         branches: Start and end terminals of each branch (current path) in the element.
-        y_const: The optional constant Y branch impedance matrix, as `((i, j), value)` tuples.
-        i_const: The optional constant I branch impedance vector, as `(i, value)` tuples.
-        s_const: The optional constant S branch impedance vector, as `(i, value)` tuples.
-        vmag_const: The optional controlled constant voltage magnitude vector, as `(i, value)` tuples.
-        vang_const: The optional controlled constant voltage angle vector, as `(i, value)` tuples.
-        copper_plate: The groups of copper-plated (shorted) terminal indices; each group of terminals is shorted.
-        grounding: The grounded terminal indices.
+        live_y_const: The optional constant Y branch impedance matrix, as `((i, j), value)` tuples.
+        live_i_const: The optional constant I branch impedance vector, as `(i, value)` tuples.
+        live_s_const: The optional constant S branch impedance vector, as `(i, value)` tuples.
+        live_vmag_const: The optional controlled constant voltage magnitude vector, as `(i, value)` tuples.
+        live_vang_const: The optional controlled constant voltage angle vector, as `(i, value)` tuples.
+        live_copper_plate: The groups of copper-plated (shorted) terminal indices; each group of terminals is
+            shorted.
+        live_grounding: The grounded terminal indices.
     
     Returns:
         A new `GenericElement` object.
     """
     @property
-    def y_const(self) -> builtins.list[tuple[tuple[builtins.int, builtins.int], builtins.complex]]:
+    def live_y_const(self) -> builtins.list[tuple[tuple[builtins.int, builtins.int], builtins.complex]]:
         r"""
         The constant branch admittance matrix, as `((i, j), value)` tuples.
+        
+        This applies when the element is live, regardless of whether it is live at the moment; `y_const` gives the
+        value currently in effect, which is empty when it isn't live.
         """
-    @y_const.setter
-    def y_const(self, value: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]) -> None:
+    @live_y_const.setter
+    def live_y_const(self, value: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]) -> None:
         r"""
         Set the constant branch admittance matrix, as `((i, j), value)` tuples.
         """
     @property
-    def i_const(self) -> builtins.list[tuple[builtins.int, builtins.complex]]:
+    def live_i_const(self) -> builtins.list[tuple[builtins.int, builtins.complex]]:
         r"""
         The constant branch current vector, as `(i, value)` tuples.
+        
+        This applies when the element is live, regardless of whether it is live at the moment; `i_const` gives the
+        value currently in effect, which is empty when it isn't live.
         """
-    @i_const.setter
-    def i_const(self, value: typing.Sequence[tuple[builtins.int, builtins.complex]]) -> None:
+    @live_i_const.setter
+    def live_i_const(self, value: typing.Sequence[tuple[builtins.int, builtins.complex]]) -> None:
         r"""
         Set the constant branch current vector, as `(i, value)` tuples.
         """
     @property
-    def s_const(self) -> builtins.list[tuple[builtins.int, builtins.complex]]:
+    def live_s_const(self) -> builtins.list[tuple[builtins.int, builtins.complex]]:
         r"""
         The constant branch complex power vector, as `(i, value)` tuples.
+        
+        This applies when the element is live, regardless of whether it is live at the moment; `s_const` gives the
+        value currently in effect, which is empty when it isn't live.
         """
-    @s_const.setter
-    def s_const(self, value: typing.Sequence[tuple[builtins.int, builtins.complex]]) -> None:
+    @live_s_const.setter
+    def live_s_const(self, value: typing.Sequence[tuple[builtins.int, builtins.complex]]) -> None:
         r"""
         Set the constant branch complex power vector, as `(i, value)` tuples.
         """
     @property
-    def vmag_const(self) -> builtins.list[tuple[builtins.int, builtins.float]]:
+    def live_vmag_const(self) -> builtins.list[tuple[builtins.int, builtins.float]]:
         r"""
         The controlled constant branch voltage magnitudes, as `(i, value)` tuples.
+        
+        This applies when the element is live, regardless of whether it is live at the moment; `vmag_const` gives the
+        value currently in effect, which is empty when it isn't live.
         """
-    @vmag_const.setter
-    def vmag_const(self, value: typing.Sequence[tuple[builtins.int, builtins.float]]) -> None:
+    @live_vmag_const.setter
+    def live_vmag_const(self, value: typing.Sequence[tuple[builtins.int, builtins.float]]) -> None:
         r"""
         Set the controlled constant branch voltage magnitudes, as `(i, value)` tuples.
         """
     @property
-    def vang_const(self) -> builtins.list[tuple[builtins.int, builtins.float]]:
+    def live_vang_const(self) -> builtins.list[tuple[builtins.int, builtins.float]]:
         r"""
         The controlled constant branch voltage angles, as `(i, value)` tuples.
+        
+        This applies when the element is live, regardless of whether it is live at the moment; `vang_const` gives the
+        value currently in effect, which is empty when it isn't live.
         """
-    @vang_const.setter
-    def vang_const(self, value: typing.Sequence[tuple[builtins.int, builtins.float]]) -> None:
+    @live_vang_const.setter
+    def live_vang_const(self, value: typing.Sequence[tuple[builtins.int, builtins.float]]) -> None:
         r"""
         Set the controlled constant branch voltage angles, as `(i, value)` tuples.
         """
-    def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], y_const: typing.Optional[typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]] = None, i_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.complex]]] = None, s_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.complex]]] = None, vmag_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.float]]] = None, vang_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.float]]] = None, copper_plate: typing.Optional[typing.Sequence[typing.Sequence[builtins.int]]] = None, grounding: typing.Optional[typing.Sequence[builtins.int]] = None) -> GenericElement: ...
+    def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], live_y_const: typing.Optional[typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]] = None, live_i_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.complex]]] = None, live_s_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.complex]]] = None, live_vmag_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.float]]] = None, live_vang_const: typing.Optional[typing.Sequence[tuple[builtins.int, builtins.float]]] = None, live_copper_plate: typing.Optional[typing.Sequence[typing.Sequence[builtins.int]]] = None, live_grounding: typing.Optional[typing.Sequence[builtins.int]] = None) -> GenericElement: ...
 
 @typing.final
 class Grounding(Element):
@@ -354,12 +370,12 @@ class Line(Element):
         uid: the element ID
         node_ids_0: list of NodeId containing (bus_id, phase) for terminals at the start of the line.
         node_ids_1: list of NodeId containing (bus_id, phase) for terminals at the end of the line.
-        y_const: Branch admittance matrix, as `((i, j) value)` tuples, e.g. 3x3 matrix for 3 phase line.
+        live_y_const: Branch admittance matrix, as `((i, j) value)` tuples, e.g. 3x3 matrix for 3 phase line.
     
     Returns:
         A new `Line` object.
     """
-    def __new__(cls, uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], y_const: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]) -> Line: ...
+    def __new__(cls, uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], live_y_const: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]) -> Line: ...
     @staticmethod
     def new_from_sym_seq(uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], z_plus: builtins.complex, z_0: builtins.complex, n_phases: builtins.int) -> Line:
         r"""
@@ -385,9 +401,9 @@ class Load(Element):
         uid: The ID of the element.
         node_ids: list of NodeId containing (bus_id, phase) for terminals.
         branches: Start and end terminals of each branch (current path) in the element.
-        ld_y_const: The optional constant Y branch impedance matrix, as `((i, j), value)` tuples.
-        ld_i_const: The optional constant I branch impedance vector, as `(i, value)` tuples.
-        ld_s_const: The optional constant S branch impedance vector, as `(i, value)` tuples.
+        ld_y_const: The optional constant admittance (Y) component, one value per branch.
+        ld_i_const: The optional constant current (I) component, one value per branch.
+        ld_s_const: The optional constant power (S) component, one value per branch.
         ld_grounding: The optional grounded terminal indices.
     Returns:
         A new `Load` object.
@@ -420,29 +436,29 @@ class Load(Element):
         """
     def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], ld_y_const: typing.Optional[typing.Sequence[builtins.complex]], ld_i_const: typing.Optional[typing.Sequence[builtins.complex]], ld_s_const: typing.Optional[typing.Sequence[builtins.complex]], ld_grounding: typing.Optional[typing.Sequence[builtins.int]]) -> Load: ...
     @staticmethod
-    def new_wye(uid: builtins.str, node_ids: typing.Sequence[NodeId], y_const: typing.Optional[typing.Sequence[builtins.complex]], i_const: typing.Optional[typing.Sequence[builtins.complex]], s_const: typing.Optional[typing.Sequence[builtins.complex]], is_grounded: builtins.bool) -> Load:
+    def new_wye(uid: builtins.str, node_ids: typing.Sequence[NodeId], ld_y_const: typing.Optional[typing.Sequence[builtins.complex]], ld_i_const: typing.Optional[typing.Sequence[builtins.complex]], ld_s_const: typing.Optional[typing.Sequence[builtins.complex]], is_grounded: builtins.bool) -> Load:
         r"""
         Creates a new wye connected load.
         
         Args:
             uid: The ID of the element.
             node_ids: list of NodeId containing (bus_id, phase) for terminals, with the final one being neutral.
-            y_const: Constant impedance component for each phase (branch) of the load.
-            i_const: Constant current component for each phase (branch) of the load.
-            s_const: Constant complex power component for each phase (branch) of the load.
+            ld_y_const: Constant impedance component for each phase (branch) of the load.
+            ld_i_const: Constant current component for each phase (branch) of the load.
+            ld_s_const: Constant complex power component for each phase (branch) of the load.
             is_grounded: Is the neutral (final) terminal grounded
         """
     @staticmethod
-    def new_delta(uid: builtins.str, node_ids: typing.Sequence[NodeId], y_const: typing.Optional[typing.Sequence[builtins.complex]], i_const: typing.Optional[typing.Sequence[builtins.complex]], s_const: typing.Optional[typing.Sequence[builtins.complex]]) -> Load:
+    def new_delta(uid: builtins.str, node_ids: typing.Sequence[NodeId], ld_y_const: typing.Optional[typing.Sequence[builtins.complex]], ld_i_const: typing.Optional[typing.Sequence[builtins.complex]], ld_s_const: typing.Optional[typing.Sequence[builtins.complex]]) -> Load:
         r"""
         Creates a new delta connected load.
         
         Args:
             uid: The ID of the element.
             node_ids: list of NodeId containing (bus_id, phase) for terminals.
-            y_const: Constant impedance component for each phase (branch) of the load.
-            i_const: Constant current component for each phase (branch) of the load.
-            s_const: Constant complex power component for each phase (branch) of the load.
+            ld_y_const: Constant impedance component for each phase (branch) of the load.
+            ld_i_const: Constant current component for each phase (branch) of the load.
+            ld_s_const: Constant complex power component for each phase (branch) of the load.
         """
 
 @typing.final
@@ -645,7 +661,7 @@ class Source(Element):
         node_ids: list of NodeId containing (bus_id, phase) for terminals.
         branches: Start and end terminals of each branch (current path) in the element.
         control: `SourceControl` that specifies the type and parameters of voltage control, if any.
-        grounding: Optional list of terminal indices that are grounded.
+        live_grounding: Optional list of terminal indices that are grounded.
     """
     @property
     def control(self) -> SourceControl:
@@ -659,7 +675,7 @@ class Source(Element):
         
         Each list in the control must have one value per branch of the source.
         """
-    def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], control: SourceControl, grounding: typing.Optional[typing.Sequence[builtins.int]]) -> Source: ...
+    def __new__(cls, uid: builtins.str, node_ids: typing.Sequence[NodeId], branches: typing.Sequence[tuple[builtins.int, builtins.int]], control: SourceControl, live_grounding: typing.Optional[typing.Sequence[builtins.int]]) -> Source: ...
     @staticmethod
     def new_wye_slack(uid: builtins.str, node_ids: typing.Sequence[NodeId], vmag: builtins.float, is_grounded: builtins.bool) -> Source:
         r"""

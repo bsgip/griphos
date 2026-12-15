@@ -41,7 +41,7 @@ def test_generic_element():
             nd_id("bus_1", gr.Phase.C),
         ],
         [(0, 1), (1, 2), (2, 0)],
-        y_const=yc
+        live_y_const=yc
     )
     assert e.y_const == yc
     assert e.i_const == []
@@ -170,28 +170,45 @@ def test_generic_element_setters():
     netw, nodes_1, nodes_2 = _two_bus_network()
     netw.add_element(gr.Line.new_from_sym_seq("line", nodes_1[:3], nodes_2[:3], 0.1 + 0.1j, 0.3 + 0.3j, 3))
     branches = [(0, 3), (1, 3), (2, 3)]
-    ge = netw.add_element(gr.GenericElement("ge", nodes_2, branches, s_const=[(i, 1e3 + 0j) for i in range(3)],
-                                            grounding=[3]))
+    ge = netw.add_element(gr.GenericElement("ge", nodes_2, branches, live_s_const=[(i, 1e3 + 0j) for i in range(3)],
+                                            live_grounding=[3]))
 
     def solve_vmag():
         gr.solve_network(netw, "nodal_rect")
         return abs(netw.bus("b2").vs[0])
 
     v_light = solve_vmag()
-    ge.s_const = [(i, 10e3 + 0j) for i in range(3)]
+    ge.live_s_const = [(i, 10e3 + 0j) for i in range(3)]
     assert netw.element("ge").s_const == [(i, 10e3 + 0j) for i in range(3)]
     assert solve_vmag() < v_light
 
-    ge.y_const = [((0, 0), 0.01 + 0j)]
-    ge.i_const = [(1, 1.0 + 0j)]
-    ge.vmag_const = []
-    ge.vang_const = []
-    assert ge.y_const == [((0, 0), 0.01 + 0j)] and ge.i_const == [(1, 1.0 + 0j)]
+    ge.live_y_const = [((0, 0), 0.01 + 0j)]
+    ge.live_i_const = [(1, 1.0 + 0j)]
+    ge.live_vmag_const = []
+    ge.live_vang_const = []
+    assert ge.live_y_const == [((0, 0), 0.01 + 0j)] and ge.live_i_const == [(1, 1.0 + 0j)]
 
     # Out of range branch indices are rejected, leaving the old value.
     with pytest.raises(ValueError):
-        ge.s_const = [(3, 1e3 + 0j)]
+        ge.live_s_const = [(3, 1e3 + 0j)]
     with pytest.raises(ValueError):
-        ge.y_const = [((0, 5), 1.0 + 0j)]
-    assert ge.s_const == [(i, 10e3 + 0j) for i in range(3)]
-    assert ge.y_const == [((0, 0), 0.01 + 0j)]
+        ge.live_y_const = [((0, 5), 1.0 + 0j)]
+    assert ge.live_s_const == [(i, 10e3 + 0j) for i in range(3)]
+    assert ge.live_y_const == [((0, 0), 0.01 + 0j)]
+
+
+def test_live_and_effective_values():
+    # The unprefixed properties give the values currently in effect, which are empty when the element isn't live; the
+    # live_ (and, for loads, ld_) ones give the values that apply when it is live. This is the same for all element types.
+    netw, nodes_1, _ = _two_bus_network()
+    s = [1e3 + 0j] * 3
+    s_sparse = [(i, v) for i, v in enumerate(s)]
+    load = netw.add_element(gr.Load.new_wye("load", nodes_1, None, None, s, True))
+    ge = netw.add_element(gr.GenericElement("ge", nodes_1, [(0, 3), (1, 3), (2, 3)], live_s_const=s_sparse,
+                                            live_grounding=[3]))
+    for elem in (load, ge):
+        assert elem.s_const == s_sparse
+        elem.is_in_service = False
+        assert elem.s_const == [] and elem.grounding == [] and elem.branch_wiring == []
+    assert load.ld_s_const == s and load.ld_grounding == [3]
+    assert ge.live_s_const == s_sparse

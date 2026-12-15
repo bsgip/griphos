@@ -13,7 +13,7 @@ element_subclass!(
     ///     uid: the element ID
     ///     node_ids_0: list of NodeId containing (bus_id, phase) for terminals at the start of the line.
     ///     node_ids_1: list of NodeId containing (bus_id, phase) for terminals at the end of the line.
-    ///     y_const: Branch admittance matrix, as `((i, j) value)` tuples, e.g. 3x3 matrix for 3 phase line.
+    ///     live_y_const: Branch admittance matrix, as `((i, j) value)` tuples, e.g. 3x3 matrix for 3 phase line.
     ///
     /// Returns:
     ///     A new `Line` object.
@@ -27,10 +27,10 @@ impl Line {
         uid: &str,
         node_ids_0: Vec<NodeId>,
         node_ids_1: Vec<NodeId>,
-        y_const: CooMat<c64>,
+        live_y_const: CooMat<c64>,
     ) -> Self {
         let n_phases = node_ids_0.len();
-        let gr_line = gr::Line::new(n_phases, y_const);
+        let gr_line = gr::Line::new(n_phases, live_y_const);
         let gr_bts_0 = node_ids_to_gr(node_ids_0);
         let gr_bts_1 = node_ids_to_gr(node_ids_1);
         let elem = gr_line.into_element(uid, gr_bts_0, gr_bts_1);
@@ -63,9 +63,9 @@ impl Line {
         uid: &str,
         node_ids_0: Vec<NodeId>,
         node_ids_1: Vec<NodeId>,
-        y_const: CooMat<c64>,
+        live_y_const: CooMat<c64>,
     ) -> PyClassInitializer<Self> {
-        Self::new_raw(uid, node_ids_0, node_ids_1, y_const).into_initializer()
+        Self::new_raw(uid, node_ids_0, node_ids_1, live_y_const).into_initializer()
     }
 
     /// A line element, with given z0 and z+. z- is assumed to equal z+.

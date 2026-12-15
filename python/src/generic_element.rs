@@ -16,13 +16,14 @@ element_subclass!(
     ///     uid: The ID of the element.
     ///     node_ids: list of NodeId containing (bus_id, phase) for terminals.
     ///     branches: Start and end terminals of each branch (current path) in the element.
-    ///     y_const: The optional constant Y branch impedance matrix, as `((i, j), value)` tuples.
-    ///     i_const: The optional constant I branch impedance vector, as `(i, value)` tuples.
-    ///     s_const: The optional constant S branch impedance vector, as `(i, value)` tuples.
-    ///     vmag_const: The optional controlled constant voltage magnitude vector, as `(i, value)` tuples.
-    ///     vang_const: The optional controlled constant voltage angle vector, as `(i, value)` tuples.
-    ///     copper_plate: The groups of copper-plated (shorted) terminal indices; each group of terminals is shorted.
-    ///     grounding: The grounded terminal indices.
+    ///     live_y_const: The optional constant Y branch impedance matrix, as `((i, j), value)` tuples.
+    ///     live_i_const: The optional constant I branch impedance vector, as `(i, value)` tuples.
+    ///     live_s_const: The optional constant S branch impedance vector, as `(i, value)` tuples.
+    ///     live_vmag_const: The optional controlled constant voltage magnitude vector, as `(i, value)` tuples.
+    ///     live_vang_const: The optional controlled constant voltage angle vector, as `(i, value)` tuples.
+    ///     live_copper_plate: The groups of copper-plated (shorted) terminal indices; each group of terminals is
+    ///         shorted.
+    ///     live_grounding: The grounded terminal indices.
     ///
     /// Returns:
     ///     A new `GenericElement` object.
@@ -37,40 +38,26 @@ impl GenericElement {
         uid: &str,
         node_ids: Vec<NodeId>,
         branches: Vec<(usize, usize)>,
-        y_const: Option<CooMat<c64>>,
-        i_const: Option<Vec<(usize, c64)>>,
-        s_const: Option<Vec<(usize, c64)>>,
-        vmag_const: Option<Vec<(usize, f64)>>,
-        vang_const: Option<Vec<(usize, f64)>>,
-        copper_plate: Option<Vec<Vec<usize>>>,
-        grounding: Option<Vec<usize>>,
-    ) -> Self {
-        let gr_generic_element = gr::GenericElement::new(
-            node_ids.len(),
-            branches,
-            y_const.unwrap_or_default(),
-            i_const.unwrap_or_default(),
-            s_const.unwrap_or_default(),
-            vmag_const.unwrap_or_default(),
-            vang_const.unwrap_or_default(),
-            copper_plate.unwrap_or_default(),
-            grounding.unwrap_or_default(),
-        );
+        live_y_const: Option<CooMat<c64>>,
+        live_i_const: Option<Vec<(usize, c64)>>,
+        live_s_const: Option<Vec<(usize, c64)>>,
+        live_vmag_const: Option<Vec<(usize, f64)>>,
+        live_vang_const: Option<Vec<(usize, f64)>>,
+        live_copper_plate: Option<Vec<Vec<usize>>>,
+        live_grounding: Option<Vec<usize>>,
+    ) -> Result<Self, String> {
+        let gr_generic_element = gr::GenericElement::new(node_ids.len(), branches)
+            .with_live_y_const(live_y_const.unwrap_or_default())
+            .with_live_i_const(live_i_const.unwrap_or_default())
+            .with_live_s_const(live_s_const.unwrap_or_default())
+            .with_live_vmag_const(live_vmag_const.unwrap_or_default())
+            .with_live_vang_const(live_vang_const.unwrap_or_default())
+            .with_live_copper_plate(live_copper_plate.unwrap_or_default())
+            .with_live_grounding(live_grounding.unwrap_or_default());
+        gr_generic_element.validate()?;
         let gr_bts = node_ids_to_gr(node_ids);
         let elem = gr_generic_element.into_element(uid, gr_bts);
-        GenericElement::from_typed(elem)
-    }
-
-    // Set a field of the element, restoring its old value if the element is then invalid (e.g. a branch index is out
-    // of range).
-    fn update<T>(&self, field: impl Fn(&mut gr::GenericElement) -> &mut T, value: T) -> PyResult<()> {
-        let mut elem = self.elem.borrow_mut();
-        let old = std::mem::replace(field(&mut elem), value);
-        if let Err(msg) = elem.validate() {
-            *field(&mut elem) = old;
-            return Err(PyValueError::new_err(msg));
-        }
-        Ok(())
+        Ok(GenericElement::from_typed(elem))
     }
 }
 
@@ -79,85 +66,101 @@ impl GenericElement {
 impl GenericElement {
     #[new]
     #[pyo3(signature = (
-        uid, node_ids, branches, y_const = None, i_const = None, s_const = None, vmag_const = None,
-        vang_const = None, copper_plate = None, grounding = None
+        uid, node_ids, branches, live_y_const = None, live_i_const = None, live_s_const = None, live_vmag_const = None,
+        live_vang_const = None, live_copper_plate = None, live_grounding = None
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         uid: &str,
         node_ids: Vec<NodeId>,
         branches: Vec<(usize, usize)>,
-        y_const: Option<CooMat<c64>>,
-        i_const: Option<Vec<(usize, c64)>>,
-        s_const: Option<Vec<(usize, c64)>>,
-        vmag_const: Option<Vec<(usize, f64)>>,
-        vang_const: Option<Vec<(usize, f64)>>,
-        copper_plate: Option<Vec<Vec<usize>>>,
-        grounding: Option<Vec<usize>>,
-    ) -> PyClassInitializer<Self> {
-        Self::new_raw(
-            uid, node_ids, branches, y_const, i_const, s_const, vmag_const, vang_const, copper_plate, grounding
-        ).into_initializer()
+        live_y_const: Option<CooMat<c64>>,
+        live_i_const: Option<Vec<(usize, c64)>>,
+        live_s_const: Option<Vec<(usize, c64)>>,
+        live_vmag_const: Option<Vec<(usize, f64)>>,
+        live_vang_const: Option<Vec<(usize, f64)>>,
+        live_copper_plate: Option<Vec<Vec<usize>>>,
+        live_grounding: Option<Vec<usize>>,
+    ) -> PyResult<PyClassInitializer<Self>> {
+        Ok(Self::new_raw(
+            uid, node_ids, branches, live_y_const, live_i_const, live_s_const, live_vmag_const, live_vang_const,
+            live_copper_plate, live_grounding
+        ).map_err(PyValueError::new_err)?.into_initializer())
     }
 
     /// The constant branch admittance matrix, as `((i, j), value)` tuples.
+    ///
+    /// This applies when the element is live, regardless of whether it is live at the moment; `y_const` gives the
+    /// value currently in effect, which is empty when it isn't live.
     #[getter]
-    pub fn y_const(&self) -> CooMat<c64> {
-        self.elem.borrow().y_const.clone()
+    pub fn live_y_const(&self) -> CooMat<c64> {
+        self.elem.borrow().live_y_const()
     }
 
     /// Set the constant branch admittance matrix, as `((i, j), value)` tuples.
     #[setter]
-    pub fn set_y_const(&self, y_const: CooMat<c64>) -> PyResult<()> {
-        self.update(|ge| &mut ge.y_const, y_const)
+    pub fn set_live_y_const(&self, y_const: CooMat<c64>) -> PyResult<()> {
+        self.elem.borrow_mut().set_live_y_const(y_const).map_err(PyValueError::new_err)
     }
 
     /// The constant branch current vector, as `(i, value)` tuples.
+    ///
+    /// This applies when the element is live, regardless of whether it is live at the moment; `i_const` gives the
+    /// value currently in effect, which is empty when it isn't live.
     #[getter]
-    pub fn i_const(&self) -> Vec<(usize, c64)> {
-        self.elem.borrow().i_const.clone()
+    pub fn live_i_const(&self) -> Vec<(usize, c64)> {
+        self.elem.borrow().live_i_const()
     }
 
     /// Set the constant branch current vector, as `(i, value)` tuples.
     #[setter]
-    pub fn set_i_const(&self, i_const: Vec<(usize, c64)>) -> PyResult<()> {
-        self.update(|ge| &mut ge.i_const, i_const)
+    pub fn set_live_i_const(&self, i_const: Vec<(usize, c64)>) -> PyResult<()> {
+        self.elem.borrow_mut().set_live_i_const(i_const).map_err(PyValueError::new_err)
     }
 
     /// The constant branch complex power vector, as `(i, value)` tuples.
+    ///
+    /// This applies when the element is live, regardless of whether it is live at the moment; `s_const` gives the
+    /// value currently in effect, which is empty when it isn't live.
     #[getter]
-    pub fn s_const(&self) -> Vec<(usize, c64)> {
-        self.elem.borrow().s_const.clone()
+    pub fn live_s_const(&self) -> Vec<(usize, c64)> {
+        self.elem.borrow().live_s_const()
     }
 
     /// Set the constant branch complex power vector, as `(i, value)` tuples.
     #[setter]
-    pub fn set_s_const(&self, s_const: Vec<(usize, c64)>) -> PyResult<()> {
-        self.update(|ge| &mut ge.s_const, s_const)
+    pub fn set_live_s_const(&self, s_const: Vec<(usize, c64)>) -> PyResult<()> {
+        self.elem.borrow_mut().set_live_s_const(s_const).map_err(PyValueError::new_err)
     }
 
     /// The controlled constant branch voltage magnitudes, as `(i, value)` tuples.
+    ///
+    /// This applies when the element is live, regardless of whether it is live at the moment; `vmag_const` gives the
+    /// value currently in effect, which is empty when it isn't live.
     #[getter]
-    pub fn vmag_const(&self) -> Vec<(usize, f64)> {
-        self.elem.borrow().vmag_const.clone()
+    pub fn live_vmag_const(&self) -> Vec<(usize, f64)> {
+        self.elem.borrow().live_vmag_const()
     }
 
     /// Set the controlled constant branch voltage magnitudes, as `(i, value)` tuples.
     #[setter]
-    pub fn set_vmag_const(&self, vmag_const: Vec<(usize, f64)>) -> PyResult<()> {
-        self.update(|ge| &mut ge.vmag_const, vmag_const)
+    pub fn set_live_vmag_const(&self, vmag_const: Vec<(usize, f64)>) -> PyResult<()> {
+        self.elem.borrow_mut().set_live_vmag_const(vmag_const).map_err(PyValueError::new_err)
     }
 
     /// The controlled constant branch voltage angles, as `(i, value)` tuples.
+    ///
+    /// This applies when the element is live, regardless of whether it is live at the moment; `vang_const` gives the
+    /// value currently in effect, which is empty when it isn't live.
     #[getter]
-    pub fn vang_const(&self) -> Vec<(usize, f64)> {
-        self.elem.borrow().vang_const.clone()
+    pub fn live_vang_const(&self) -> Vec<(usize, f64)> {
+        self.elem.borrow().live_vang_const()
     }
 
     /// Set the controlled constant branch voltage angles, as `(i, value)` tuples.
     #[setter]
-    pub fn set_vang_const(&self, vang_const: Vec<(usize, f64)>) -> PyResult<()> {
-        self.update(|ge| &mut ge.vang_const, vang_const)
+    pub fn set_live_vang_const(&self, vang_const: Vec<(usize, f64)>) -> PyResult<()> {
+        self.elem.borrow_mut().set_live_vang_const(vang_const).map_err(PyValueError::new_err)
     }
 }
 
@@ -200,7 +203,7 @@ mod tests {
         let generic_element = GenericElement::new_raw(
             "new_generic_element", bts, branches, Some(y_const.clone()), Some(i_const.clone()), Some(s_const.clone()),
             Some(vmag_const.clone()), None, None, None
-        );
+        ).unwrap();
         let ge_ref = generic_element.elem.borrow();
         assert!(ge_ref.uid() == "new_generic_element");
         assert!(ge_ref.y_const() == y_const);

@@ -62,12 +62,9 @@ pub fn add_y_const(
     let uid = elem_uid::<GenericElement>(netw);
     let bts = vec![node_0, node_1];
     netw.add_element(
-        GenericElement {
-            n_terms: 2,
-            branch_wiring: vec![(0usize, 1usize)],
-            y_const: vec![((0, 0), y_const)],
-            ..Default::default()
-        }.into_element(&uid, bts)
+        GenericElement::new(2, vec![(0usize, 1usize)])
+            .with_live_y_const(vec![((0, 0), y_const)])
+            .into_element(&uid, bts)
     ).unwrap()
 }
 
@@ -78,12 +75,9 @@ pub fn add_i_const(
     let uid = elem_uid::<GenericElement>(netw);
     let bts = vec![node_0, node_1];
     netw.add_element(
-        GenericElement {
-            n_terms: 2,
-            branch_wiring: vec![(0usize, 1usize)],
-            i_const: vec![(0, i_const)],
-            ..Default::default()
-        }.into_element(&uid, bts)
+        GenericElement::new(2, vec![(0usize, 1usize)])
+            .with_live_i_const(vec![(0, i_const)])
+            .into_element(&uid, bts)
     ).unwrap()
 }
 
@@ -94,12 +88,9 @@ pub fn add_s_const(
     let uid = elem_uid::<GenericElement>(netw);
     let bts = vec![node_0, node_1];
     netw.add_element(
-        GenericElement {
-            n_terms: 2,
-            branch_wiring: vec![(0usize, 1usize)],
-            s_const: vec![(0, s_const)],
-            ..Default::default()
-        }.into_element(&uid, bts)
+        GenericElement::new(2, vec![(0usize, 1usize)])
+            .with_live_s_const(vec![(0, s_const)])
+            .into_element(&uid, bts)
     ).unwrap()
 }
 
@@ -110,13 +101,10 @@ pub fn add_v_const(
     let uid = elem_uid::<GenericElement>(netw);
     let bts = vec![node_0, node_1];
     netw.add_element(
-        GenericElement {
-            n_terms: 2,
-            branch_wiring: vec![(0usize, 1usize)],
-            vmag_const: vec![(0, v_const)],
-            vang_const: vec![(0, 0.0)],
-            ..Default::default()
-        }.into_element(&uid, bts)
+        GenericElement::new(2, vec![(0usize, 1usize)])
+            .with_live_vmag_const(vec![(0, v_const)])
+            .with_live_vang_const(vec![(0, 0.0)])
+            .into_element(&uid, bts)
     ).unwrap()
 }
 

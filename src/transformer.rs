@@ -138,7 +138,7 @@ pub struct Transformer {
 
     /// In transformers, the branches are [(start_terminal_idx, end_terminal_idx)] indexed by winding. The
     /// start_terminal_idx can be equated with the "dotted" terminals for each winding.
-    pub branch_wiring: Vec<(usize, usize)>,
+    branch_wiring: Vec<(usize, usize)>,
 }
 
 crate::impl_type_str_of!(Transformer);
@@ -258,17 +258,17 @@ impl ElementSpec for Transformer {
         self.n_terms
     }
 
-    fn n_branches(&self) -> usize {
+    fn live_n_branches(&self) -> usize {
         self.n_sides * self.n_phases
     }
 
     /// Branches are ordered as, e.g.,  [PA, SA, PB, SB, ...]
-    fn branch_wiring(&self) -> Vec<(usize, usize)> {
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
         self.branch_wiring.clone()
     }
 
-    fn y_const(&self) -> CooMat<c64> {
-        let mut y: CooMat<c64> = Vec::with_capacity(self.n_branches().pow(2));
+    fn live_y_const(&self) -> CooMat<c64> {
+        let mut y: CooMat<c64> = Vec::with_capacity(self.live_n_branches().pow(2));
         for ip in 0..self.n_phases {
             for is0 in 0..self.n_sides {
                 for is1 in (is0 + 1)..self.n_sides {
@@ -628,7 +628,7 @@ mod tests {
         let tx = Transformer::new(
             2, 1, vec![turns, C_ONE], None, vec![C_ZERO, zs], vec![vec![(0, 1), (2, 0)]]
         ).unwrap();
-        let yc = coo_mat_to_dense(&tx.y_const(), 2, 2);
+        let yc = coo_mat_to_dense(&tx.live_y_const(), 2, 2);
         println!("{}", yc);
         assert!((yc[(0, 0)] - c!(0.0, -4.0)).abs() < 1e-6);
         assert!((yc[(0, 1)] - c!(0.0, 20.0)).abs() < 1e-6);
@@ -643,7 +643,7 @@ mod tests {
         let tx = Transformer::new(
             2, 1, vec![turns, C_ONE], None, vec![C_ZERO, zs], vec![vec![(0, 1), (2, 0)]]
         ).unwrap();
-        let yc = coo_mat_to_dense(&tx.y_const(), 2, 2);
+        let yc = coo_mat_to_dense(&tx.live_y_const(), 2, 2);
         println!("{}", yc);
         assert!((yc[(0, 0)] - c!(0.0, -4.0)).abs() < 1e-6);
         assert!((yc[(0, 1)] - c!(-20.0, 0.0)).abs() < 1e-6);
@@ -658,7 +658,7 @@ mod tests {
         let tx = Transformer::new(
             2, 1, vec![turns, C_ONE], None, vec![zs, C_ZERO], vec![vec![(0, 1), (2, 0)]]
         ).unwrap();
-        let yc = coo_mat_to_dense(&tx.y_const(), 2, 2);
+        let yc = coo_mat_to_dense(&tx.live_y_const(), 2, 2);
         println!("{}", yc);
         assert!((yc[(0, 0)] - c!(0.0, -100.0)).abs() < 1e-6);
         assert!((yc[(0, 1)] - c!(0.0, 500.0)).abs() < 1e-6);
@@ -690,7 +690,7 @@ mod tests {
         let tx = Transformer::new(
             2, 3, vec![turns, C_ONE], None, vec![C_ZERO, zs], vec![vec![(0, 1), (2, 0)]]
         ).unwrap();
-        let yc = coo_mat_to_dense(&tx.y_const(), 6, 6);
+        let yc = coo_mat_to_dense(&tx.live_y_const(), 6, 6);
         println!("{}", yc);
         expect_three_phase_yc(&yc);
     }

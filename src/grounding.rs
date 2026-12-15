@@ -30,15 +30,15 @@ impl ElementSpec for Grounding {
         self.n_terms
     }
 
-    fn n_branches(&self) -> usize {
+    fn live_n_branches(&self) -> usize {
         0
     }
 
-    fn branch_wiring(&self) -> Vec<(usize, usize)> {
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
         vec![]
     }
 
-    fn grounding(&self) -> Vec<usize> {(0..self.n_terms).collect()}
+    fn live_grounding(&self) -> Vec<usize> {(0..self.n_terms).collect()}
 }
 
 impl_g_serialize!(Grounding);

@@ -57,11 +57,11 @@ impl ElementSpec for Connector {
         self.n_terms
     }
 
-    fn n_branches(&self) -> usize {
+    fn live_n_branches(&self) -> usize {
         0
     }
 
-    fn branch_wiring(&self) -> Vec<(usize, usize)> {
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
         vec![]
     }
 
@@ -71,7 +71,7 @@ impl ElementSpec for Connector {
     }
 
     /// All terminals are shorted together when the switch is closed.
-    fn copper_plate(&self) -> Vec<Vec<usize>> {
+    fn live_copper_plate(&self) -> Vec<Vec<usize>> {
         self.term_groups.clone()
     }
 }

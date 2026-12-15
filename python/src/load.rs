@@ -14,9 +14,9 @@ element_subclass!(
     ///     uid: The ID of the element.
     ///     node_ids: list of NodeId containing (bus_id, phase) for terminals.
     ///     branches: Start and end terminals of each branch (current path) in the element.
-    ///     ld_y_const: The optional constant Y branch impedance matrix, as `((i, j), value)` tuples.
-    ///     ld_i_const: The optional constant I branch impedance vector, as `(i, value)` tuples.
-    ///     ld_s_const: The optional constant S branch impedance vector, as `(i, value)` tuples.
+    ///     ld_y_const: The optional constant admittance (Y) component, one value per branch.
+    ///     ld_i_const: The optional constant current (I) component, one value per branch.
+    ///     ld_s_const: The optional constant power (S) component, one value per branch.
     ///     ld_grounding: The optional grounded terminal indices.
     /// Returns:
     ///     A new `Load` object.
@@ -46,13 +46,13 @@ impl Load {
     pub fn new_raw_wye(
         uid: &str,
         node_ids: Vec<NodeId>,
-        y_const: Option<Vec<c64>>,
-        i_const: Option<Vec<c64>>,
-        s_const: Option<Vec<c64>>,
+        ld_y_const: Option<Vec<c64>>,
+        ld_i_const: Option<Vec<c64>>,
+        ld_s_const: Option<Vec<c64>>,
         is_grounded: bool,
     ) -> Self {
         let n_phases = node_ids.len() - 1;
-        let gr_load = gr::Load::new_wye(n_phases, y_const, i_const, s_const, is_grounded);
+        let gr_load = gr::Load::new_wye(n_phases, ld_y_const, ld_i_const, ld_s_const, is_grounded);
         let gr_bts = node_ids_to_gr(node_ids);
         let elem = gr_load.into_element(uid, gr_bts);
         Load::from_typed(elem)
@@ -62,12 +62,12 @@ impl Load {
     pub fn new_raw_delta(
         uid: &str,
         node_ids: Vec<NodeId>,
-        y_const: Option<Vec<c64>>,
-        i_const: Option<Vec<c64>>,
-        s_const: Option<Vec<c64>>,
+        ld_y_const: Option<Vec<c64>>,
+        ld_i_const: Option<Vec<c64>>,
+        ld_s_const: Option<Vec<c64>>,
     ) -> Self {
         let n_phases = node_ids.len();
-        let gr_load = gr::Load::new_delta(n_phases, y_const, i_const, s_const);
+        let gr_load = gr::Load::new_delta(n_phases, ld_y_const, ld_i_const, ld_s_const);
         let gr_bts = node_ids_to_gr(node_ids);
         let elem = gr_load.into_element(uid, gr_bts);
         Load::from_typed(elem)
@@ -95,21 +95,24 @@ impl Load {
     /// Args:
     ///     uid: The ID of the element.
     ///     node_ids: list of NodeId containing (bus_id, phase) for terminals, with the final one being neutral.
-    ///     y_const: Constant impedance component for each phase (branch) of the load.
-    ///     i_const: Constant current component for each phase (branch) of the load.
-    ///     s_const: Constant complex power component for each phase (branch) of the load.
+    ///     ld_y_const: Constant impedance component for each phase (branch) of the load.
+    ///     ld_i_const: Constant current component for each phase (branch) of the load.
+    ///     ld_s_const: Constant complex power component for each phase (branch) of the load.
     ///     is_grounded: Is the neutral (final) terminal grounded
     #[staticmethod]
     pub fn new_wye<'py>(
         py: Python<'py>,
         uid: &str,
         node_ids: Vec<NodeId>,
-        y_const: Option<Vec<c64>>,
-        i_const: Option<Vec<c64>>,
-        s_const: Option<Vec<c64>>,
+        ld_y_const: Option<Vec<c64>>,
+        ld_i_const: Option<Vec<c64>>,
+        ld_s_const: Option<Vec<c64>>,
         is_grounded: bool,
     ) -> PyResult<Bound<'py, Self>> {
-        Bound::new(py, Self::new_raw_wye(uid, node_ids, y_const, i_const, s_const, is_grounded).into_initializer())
+        Bound::new(
+            py,
+            Self::new_raw_wye(uid, node_ids, ld_y_const, ld_i_const, ld_s_const, is_grounded).into_initializer(),
+        )
     }
 
     /// Creates a new delta connected load.
@@ -117,19 +120,19 @@ impl Load {
     /// Args:
     ///     uid: The ID of the element.
     ///     node_ids: list of NodeId containing (bus_id, phase) for terminals.
-    ///     y_const: Constant impedance component for each phase (branch) of the load.
-    ///     i_const: Constant current component for each phase (branch) of the load.
-    ///     s_const: Constant complex power component for each phase (branch) of the load.
+    ///     ld_y_const: Constant impedance component for each phase (branch) of the load.
+    ///     ld_i_const: Constant current component for each phase (branch) of the load.
+    ///     ld_s_const: Constant complex power component for each phase (branch) of the load.
     #[staticmethod]
     pub fn new_delta<'py>(
         py: Python<'py>,
         uid: &str,
         node_ids: Vec<NodeId>,
-        y_const: Option<Vec<c64>>,
-        i_const: Option<Vec<c64>>,
-        s_const: Option<Vec<c64>>,
+        ld_y_const: Option<Vec<c64>>,
+        ld_i_const: Option<Vec<c64>>,
+        ld_s_const: Option<Vec<c64>>,
     ) -> PyResult<Bound<'py, Self>> {
-        Bound::new(py, Self::new_raw_delta(uid, node_ids, y_const, i_const, s_const).into_initializer())
+        Bound::new(py, Self::new_raw_delta(uid, node_ids, ld_y_const, ld_i_const, ld_s_const).into_initializer())
     }
 
     /// The constant admittance component for each branch, or `None` if there isn't one.

@@ -100,27 +100,27 @@ impl ElementSpec for Load {
         self.n_terms
     }
 
-    fn n_branches(&self) -> usize {
+    fn live_n_branches(&self) -> usize {
         self.branch_wiring.len()
     }
 
-    fn branch_wiring(&self) -> Vec<(usize, usize)> {
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
         self.branch_wiring.clone()
     }
 
-    fn y_const(&self) -> CooMat<c64> {
+    fn live_y_const(&self) -> CooMat<c64> {
         self.ld_y_const.as_deref().map_or_else(CooMat::default, dense_diag_to_coo_mat)
     }
 
-    fn i_const(&self) -> CooVec<c64> {
+    fn live_i_const(&self) -> CooVec<c64> {
         self.ld_i_const.as_deref().map_or_else(CooVec::default, dense_to_coo_vec)
     }
 
-    fn s_const(&self) -> CooVec<c64> {
+    fn live_s_const(&self) -> CooVec<c64> {
         self.ld_s_const.as_deref().map_or_else(CooVec::default, dense_to_coo_vec)
     }
 
-    fn grounding(&self) -> Vec<usize> {
+    fn live_grounding(&self) -> Vec<usize> {
         self.ld_grounding.clone()
     }
 }

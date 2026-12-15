@@ -642,11 +642,11 @@ mod tests {
         let copper_plate = vec![vec![0, 1]]; // Copper plate two nodes together
 
         netw.add_element(
-            (GenericElement {n_terms: 2, branch_wiring: vec![(0, 1)], y_const, ..Default::default()})
+            GenericElement::new(2, vec![(0, 1)]).with_live_y_const(y_const)
                 .into_element("y01", vec![nd_id!("bus_0", Phase::A), nd_id!("bus_1", Phase::A)])).unwrap();
 
         netw.add_element(
-            (GenericElement {n_terms: 2, copper_plate, ..Default::default()})
+            GenericElement::new(2, vec![]).with_live_copper_plate(copper_plate)
                 .into_element("cp12", vec![nd_id!("bus_1", Phase::A), nd_id!("bus_2", Phase::A)])).unwrap();
 
         let mods = NetworkModels::new(&netw);
@@ -676,16 +676,16 @@ mod tests {
         // We expect buses 2 and 3 to get aggregated into a single ground node, thus the indexing
         // should be 0, 1, 1, 2
         netw.add_element(
-            (GenericElement {n_terms: 2, branch_wiring: vec![(0, 1)], y_const: y_const.clone(), ..Default::default()})
+            GenericElement::new(2, vec![(0, 1)]).with_live_y_const(y_const.clone())
                 .into_element("y01", nd_ids(0, 1))).unwrap();
         netw.add_element(
-            (GenericElement {n_terms: 2, branch_wiring: vec![(0, 1)], y_const: y_const.clone(), ..Default::default()})
+            GenericElement::new(2, vec![(0, 1)]).with_live_y_const(y_const.clone())
                 .into_element("y12", nd_ids(1, 2))).unwrap();
         netw.add_element(
-            (GenericElement {n_terms: 2, grounding: vec![0, 1], ..Default::default()})
+            GenericElement::new(2, vec![]).with_live_grounding(vec![0, 1])
             .into_element("g12", nd_ids(1, 2))).unwrap();
         netw.add_element(
-            (GenericElement {n_terms: 2, branch_wiring: vec![(0, 1)], y_const, ..Default::default()})
+            GenericElement::new(2, vec![(0, 1)]).with_live_y_const(y_const)
             .into_element("y23", nd_ids(2, 3))).unwrap();
         let mods = NetworkModels::new(&netw);
         assert!(mods.master.nm_nodes.len() == 3);

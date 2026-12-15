@@ -392,40 +392,67 @@ pub trait ElementSpec: Any + std::fmt::Debug + Send + Sync + TypeStrOf + TypeStr
     fn n_terms(&self) -> usize;
 
     /// Returns the number of branches (node-node connections)
-    fn n_branches(&self) -> usize;
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`n_branches()`](ElementBorrowed::n_branches) gives the value currently in effect.
+    fn live_n_branches(&self) -> usize;
 
     /// Branch wiring, term_idx_i -> term_idx_j.
-    fn branch_wiring(&self) -> Vec<(usize, usize)>;
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`branch_wiring()`](ElementBorrowed::branch_wiring) gives the value currently in effect.
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)>;
 
     /// Is the element live (e.g. switched on)?
     fn is_live(&self) -> bool {true}
 
     /// Branch impedance matrix; I_i = y_ij V_j where i and j index branches.
-    fn y_const(&self) -> CooMat<c64> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`y_const()`](ElementBorrowed::y_const) gives the value currently in effect.
+    fn live_y_const(&self) -> CooMat<c64> {vec![]}
 
     /// Branch constant currents, where the index is a branch index.
-    fn i_const(&self) -> Vec<(usize, c64)> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`i_const()`](ElementBorrowed::i_const) gives the value currently in effect.
+    fn live_i_const(&self) -> Vec<(usize, c64)> {vec![]}
 
     /// Branch constant power, where the index is a branch index.
-    fn s_const(&self) -> Vec<(usize, c64)> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`s_const()`](ElementBorrowed::s_const) gives the value currently in effect.
+    fn live_s_const(&self) -> Vec<(usize, c64)> {vec![]}
 
     /// Branch voltage magnitude setpoint, where the index is a branch index.
-    fn vmag_const(&self) -> Vec<(usize, f64)> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`vmag_const()`](ElementBorrowed::vmag_const) gives the value currently in effect.
+    fn live_vmag_const(&self) -> Vec<(usize, f64)> {vec![]}
 
     /// Branch voltage angle setpoint, where the index is a branch index.
-    fn vang_const(&self) -> Vec<(usize, f64)> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`vang_const()`](ElementBorrowed::vang_const) gives the value currently in effect.
+    fn live_vang_const(&self) -> Vec<(usize, f64)> {vec![]}
 
     /// List of (list of terminals that are copper plated together).
-    fn copper_plate(&self) -> Vec<Vec<usize>> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`copper_plate()`](ElementBorrowed::copper_plate) gives the value currently in effect.
+    fn live_copper_plate(&self) -> Vec<Vec<usize>> {vec![]}
 
     /// Terminal grounding as a list of indices of grounded terminals.
-    fn grounding(&self) -> Vec<usize> {vec![]}
+    ///
+    /// This is the value that applies when the element is live, regardless of whether it is live at the moment.
+    /// The element's [`grounding()`](ElementBorrowed::grounding) gives the value currently in effect.
+    fn live_grounding(&self) -> Vec<usize> {vec![]}
 
     // TODO: actually use this!
     /// Generic element validation code.
     fn validate(&self) -> Result<(), String> {
         let n_terms = self.n_terms();
-        let branch_wiring = self.branch_wiring();
+        let branch_wiring = self.live_branch_wiring();
         let n_branches = branch_wiring.len();
 
         for (i, j) in &branch_wiring {
@@ -455,13 +482,38 @@ pub trait ElementSpec: Any + std::fmt::Debug + Send + Sync + TypeStrOf + TypeStr
             }
             Ok(())
         }
-        check_indices(self.y_const().iter().flat_map(|&((i, j), _)| [i, j]), &self.y_const(), n_branches, "y_const", "branch")?;
-        check_indices(self.i_const().iter().map(|&(i, _)| i), &self.i_const(), n_branches, "i_const", "branch")?;
-        check_indices(self.s_const().iter().map(|&(i, _)| i), &self.s_const(), n_branches, "s_const", "branch")?;
-        check_indices(self.vmag_const().iter().map(|&(i, _)| i), &self.vmag_const(), n_branches, "vmag_const", "branch")?;
-        check_indices(self.vang_const().iter().map(|&(i, _)| i), &self.vang_const(), n_branches, "vang_const", "branch")?;
-        check_indices(self.grounding().iter().copied(), &self.grounding(), n_terms, "grounding", "terminal")?;
-        check_indices(self.copper_plate().iter().flatten().copied(), &self.copper_plate(), n_terms,
+        check_indices(
+            self.live_y_const().iter().flat_map(|&((i, j), _)| [i, j]),
+            &self.live_y_const(),
+            n_branches,
+            "y_const", "branch",
+        )?;
+        check_indices(
+            self.live_i_const().iter().map(|&(i, _)| i),
+            &self.live_i_const(),
+            n_branches,
+            "i_const", "branch",
+        )?;
+        check_indices(
+            self.live_s_const().iter().map(|&(i, _)| i),
+            &self.live_s_const(),
+            n_branches,
+            "s_const", "branch",
+        )?;
+        check_indices(
+            self.live_vmag_const().iter().map(|&(i, _)| i),
+            &self.live_vmag_const(),
+            n_branches,
+            "vmag_const", "branch",
+        )?;
+        check_indices(
+            self.live_vang_const().iter().map(|&(i, _)| i),
+            &self.live_vang_const(),
+            n_branches,
+            "vang_const", "branch",
+        )?;
+        check_indices(self.live_grounding().iter().copied(), &self.live_grounding(), n_terms, "grounding", "terminal")?;
+        check_indices(self.live_copper_plate().iter().flatten().copied(), &self.live_copper_plate(), n_terms,
             "copper_plate", "terminal")?;
 
         Ok(())
@@ -615,7 +667,7 @@ impl<S: ElementSpec> Element<S> {
         spec.validate().expect("tried to create an element with a bad ElementSpec");
         let n_terms = spec.n_terms();
         assert!(node_ids.len() == n_terms, "Element expects {} node_ids", n_terms);
-        let n_branches = spec.n_branches();
+        let n_branches = spec.live_n_branches();
         let branch_states = vec![BranchState::default(); n_branches];
         let common = ElementCommon { uid, is_in_service: true, node_ids, branch_states };
         Self::from_inner(ElementInner { common, spec: Box::new(spec) }.into_shared())
@@ -724,13 +776,20 @@ where
     }
 
     /// Returns the number of branches of the element.
+    ///
+    /// This counts the branches currently in effect, so it is zero when the element isn't live (see
+    /// [`is_live`](Self::is_live)). See also [`live_n_branches()`](ElementSpec::live_n_branches).
     pub fn n_branches(&self) -> usize {
-        if self.is_live() {self.spec.n_branches()} else {0}
+        if self.is_live() {self.spec.live_n_branches()} else {0}
     }
 
     /// Returns the branch wiring as a vector of (i, j) terminal connections.
+    ///
+    /// This is the wiring currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)), e.g. because it is out of service or switched off. The element's
+    /// underlying wiring, [`live_branch_wiring()`](ElementSpec::live_branch_wiring), is unchanged.
     pub fn branch_wiring(&self) -> Vec<(usize, usize)> {
-        if self.is_live() {self.spec.branch_wiring()} else {vec![]}
+        if self.is_live() {self.spec.live_branch_wiring()} else {vec![]}
     }
 
     /// Is the element live (in service and switched on if there is a swtich).
@@ -743,41 +802,69 @@ where
     /// The row and column indices correspond to branch indices. Off diagonal elements can occur e.g. due to magnetic
     /// coupling in lines for example. In a line, y_const is the phase impedance matrix, as distinct from the nodal
     /// impedance matrix. For a three-phase line, the former is a 3x3 matrix, and the latter is a 6x6 matrix.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_y_const()`](ElementSpec::live_y_const).
     pub fn y_const(&self) -> CooMat<c64> {
-        if self.is_live() {self.spec.y_const()} else {vec![]}
+        if self.is_live() {self.spec.live_y_const()} else {vec![]}
     }
 
     /// Returns the constant I component, where the indices are branch indices and the value is the constant current
     /// component.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_i_const()`](ElementSpec::live_i_const).
     pub fn i_const(&self) -> Vec<(usize, c64)> {
-        if self.is_live() {self.spec.i_const()} else {vec![]}
+        if self.is_live() {self.spec.live_i_const()} else {vec![]}
     }
 
     /// Returns the constant S component, where the indices are branch indices and the value is the constant S
     /// component.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_s_const()`](ElementSpec::live_s_const).
     pub fn s_const(&self) -> Vec<(usize, c64)> {
-        if self.is_live() {self.spec.s_const()} else {vec![]}
+        if self.is_live() {self.spec.live_s_const()} else {vec![]}
     }
 
     /// Returns the constant voltage magnitude, where the indices are branch indices and the values are the voltage
     /// magnitudes.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_vmag_const()`](ElementSpec::live_vmag_const).
     pub fn vmag_const(&self) -> Vec<(usize, f64)> {
-        if self.is_live() {self.spec.vmag_const()} else {vec![]}
+        if self.is_live() {self.spec.live_vmag_const()} else {vec![]}
     }
 
     /// Returns the constant voltage angle, where the indices are branch indices and the values are the voltage angles.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_vang_const()`](ElementSpec::live_vang_const).
     pub fn vang_const(&self) -> Vec<(usize, f64)> {
-        if self.is_live() {self.spec.vang_const()} else {vec![]}
+        if self.is_live() {self.spec.live_vang_const()} else {vec![]}
     }
 
     /// Returns indices of copper-plated branches, where the terminals of each such branch are shorted together.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_copper_plate()`](ElementSpec::live_copper_plate).
     pub fn copper_plate(&self) -> Vec<Vec<usize>> {
-        if self.is_live() {self.spec.copper_plate()} else {vec![]}
+        if self.is_live() {self.spec.live_copper_plate()} else {vec![]}
     }
 
     /// Returns the indices of grounded terminals.
+    ///
+    /// This is the value currently in effect, which is empty when the element isn't live (see
+    /// [`is_live`](Self::is_live)). The value that applies when it is live is given by
+    /// [`live_grounding()`](ElementSpec::live_grounding).
     pub fn grounding(&self) -> Vec<usize> {
-        if self.is_live() {self.spec.grounding()} else {vec![]}
+        if self.is_live() {self.spec.live_grounding()} else {vec![]}
     }
 
     /// Writes the fields common to every element into an open struct serializer.
@@ -1056,11 +1143,11 @@ mod tests {
             2
         }
 
-        fn n_branches(&self) -> usize {
+        fn live_n_branches(&self) -> usize {
             1
         }
 
-        fn branch_wiring(&self) -> Vec<(usize, usize)> {
+        fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
             vec![(0, 1)]
         }
     }

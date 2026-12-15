@@ -3,7 +3,7 @@ use pyo3::prelude::*;
 use pyo3_stub_gen::derive::{gen_stub_pyclass_complex_enum, gen_stub_pymethods};
 
 use ::griphos as gr;
-use gr::c64;
+use gr::{ElementSpec, c64};
 use crate::plumbing::{element_subclass};
 use crate::network::{Element, NodeId, node_ids_to_gr};
 
@@ -68,7 +68,7 @@ element_subclass!(
     ///     node_ids: list of NodeId containing (bus_id, phase) for terminals.
     ///     branches: Start and end terminals of each branch (current path) in the element.
     ///     control: `SourceControl` that specifies the type and parameters of voltage control, if any.
-    ///     grounding: Optional list of terminal indices that are grounded.
+    ///     live_grounding: Optional list of terminal indices that are grounded.
     Source,
     gr::Source
 );
@@ -80,9 +80,9 @@ impl Source {
         node_ids: Vec<NodeId>,
         branches: Vec<(usize, usize)>,
         control: SourceControl,
-        grounding: Option<Vec<usize>>,
+        live_grounding: Option<Vec<usize>>,
     ) -> Self {
-        let gr_source = gr::Source::new(node_ids.len(), branches, control.into(), grounding);
+        let gr_source = gr::Source::new(node_ids.len(), branches, control.into(), live_grounding);
         let bts = node_ids_to_gr(node_ids);
         let elem = gr_source.into_element(uid, bts, false);
         Source::from_typed(elem)
@@ -153,9 +153,9 @@ impl Source {
         node_ids: Vec<NodeId>,
         branches: Vec<(usize, usize)>,
         control: SourceControl,
-        grounding: Option<Vec<usize>>,
+        live_grounding: Option<Vec<usize>>,
     ) -> PyClassInitializer<Self> {
-        Self::new_raw(uid, node_ids, branches, control, grounding).into_initializer()
+        Self::new_raw(uid, node_ids, branches, control, live_grounding).into_initializer()
     }
 
     /// A new wye-connected slack source with default positive sequence reference angles.
@@ -267,7 +267,7 @@ impl Source {
     /// Each list in the control must have one value per branch of the source.
     #[setter]
     pub fn set_control(&self, control: SourceControl) -> PyResult<()> {
-        let n_branches = self.elem.borrow().branch_wiring.len();
+        let n_branches = self.elem.borrow().live_n_branches();
         let lens = match &control {
             SourceControl::SL { vmag, vang } => vec![vmag.len(), vang.len()],
             SourceControl::PV { p, vmag } => vec![p.len(), vmag.len()],

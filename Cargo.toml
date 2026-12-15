@@ -3,7 +3,7 @@ members = [".", "python", "tools/update_e_json"]
 
 # Shared by griphos and griphos-py, which are versioned (and tagged, as vX.Y.Z) together.
 [workspace.package]
-version = "0.4.3"
+version = "0.5.0"
 
 [package]
 name = "griphos"

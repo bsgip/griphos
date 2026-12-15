@@ -21,11 +21,11 @@ pub struct Source {
     /// Number of terminals on the source.
     pub n_terms: usize,
     /// Branch wiring specified as (term_0, term_1) tuples.
-    pub branch_wiring: Vec<(usize, usize)>,
+    branch_wiring: Vec<(usize, usize)>,
     /// Source control, slack, PV or PQ.
     pub control: SourceControl,
     /// Index of any grounded terminal(s), normally the neutral terminal of the load if there is one.
-    pub grounding: Vec<usize>,
+    grounding: Vec<usize>,
 }
 
 crate::impl_type_str_of!(Source);
@@ -33,9 +33,9 @@ crate::impl_type_str_of!(Source);
 impl Source {
     /// Creates a new [`Source`].
     pub fn new(
-        n_terms: usize, branch_wiring: Vec<(usize, usize)>, control: SourceControl, grounding: Option<Vec<usize>>
+        n_terms: usize, branch_wiring: Vec<(usize, usize)>, control: SourceControl, live_grounding: Option<Vec<usize>>
     ) -> Source {
-        Source { n_terms, branch_wiring, control, grounding: grounding.unwrap_or_default() }
+        Source { n_terms, branch_wiring, control, grounding: live_grounding.unwrap_or_default() }
     }
 
     /// Creates a new wye-connected slack source with default positive sequence reference angles.
@@ -123,51 +123,51 @@ impl ElementSpec for Source {
         self.n_terms
     }
 
-    fn n_branches(&self) -> usize {
+    fn live_n_branches(&self) -> usize {
         self.branch_wiring.len()
     }
 
-    fn branch_wiring(&self) -> Vec<(usize, usize)> {
+    fn live_branch_wiring(&self) -> Vec<(usize, usize)> {
         self.branch_wiring.clone()
     }
 
     /// The constant power component of a [`Source`] depends on its [`SourceControl`] type.
-    fn s_const(&self) -> Vec<(usize, c64)> {
+    fn live_s_const(&self) -> Vec<(usize, c64)> {
         match &self.control {
             SourceControl::PV {p, vmag: _} => {
-                (0..self.n_branches()).zip(p).map(|(i, pi)| (i, c!(*pi, 0.0))).collect()
+                (0..self.live_n_branches()).zip(p).map(|(i, pi)| (i, c!(*pi, 0.0))).collect()
             },
             SourceControl::PQ {s} => {
-                (0..self.n_branches()).zip(s).map(|(i, si)| (i, *si)).collect()
+                (0..self.live_n_branches()).zip(s).map(|(i, si)| (i, *si)).collect()
             }
             _ => vec![]
         }
     }
 
     /// The constant voltage magnitude component of a [`Source`] is present for slack or PV.
-    fn vmag_const(&self) -> Vec<(usize, f64)> {
+    fn live_vmag_const(&self) -> Vec<(usize, f64)> {
         match &self.control {
             SourceControl::SL {vmag, vang: _} => {
-                (0..self.n_branches()).zip(vmag).map(|(i, vmagi)| (i, *vmagi)).collect()
+                (0..self.live_n_branches()).zip(vmag).map(|(i, vmagi)| (i, *vmagi)).collect()
             }
             SourceControl::PV {p: _, vmag} => {
-                (0..self.n_branches()).zip(vmag).map(|(i, vmagi)| (i, *vmagi)).collect()
+                (0..self.live_n_branches()).zip(vmag).map(|(i, vmagi)| (i, *vmagi)).collect()
             },
             _ => vec![]
         }
     }
 
     /// The constant voltage angle component of a [`Source`] is present for slack.
-    fn vang_const(&self) -> Vec<(usize, f64)> {
+    fn live_vang_const(&self) -> Vec<(usize, f64)> {
         match &self.control {
             SourceControl::SL {vmag: _, vang} => {
-                (0..self.n_branches()).zip(vang).map(|(i, vangi)| (i, *vangi)).collect()
+                (0..self.live_n_branches()).zip(vang).map(|(i, vangi)| (i, *vangi)).collect()
             },
             _ => vec![]
         }
     }
 
-    fn grounding(&self) -> Vec<usize> {
+    fn live_grounding(&self) -> Vec<usize> {
         self.grounding.clone()
     }
 }
