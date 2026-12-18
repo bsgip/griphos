@@ -25,7 +25,7 @@ The underlying Rust library is documented [here](https://bsgip.github.io/griphos
 from enum import IntFlag
 from . import griphos as _ext
 from .griphos import *   # noqa: F403
-from .griphos import SUCCESS, FAILURE, LINEAR_SOLVER_FAILURE, TIMEOUT, MAX_ITER_EXCEEDED
+from .griphos import SUCCESS, FAILURE, LINEAR_SOLVER_FAILURE, TIMEOUT, MAX_ITER_EXCEEDED, UNSUPPLIED
 from .utils import *  # noqa: F403
 
 class SolverStatusFlags(IntFlag):
@@ -35,5 +35,6 @@ class SolverStatusFlags(IntFlag):
     LINEAR_SOLVER_FAILURE = LINEAR_SOLVER_FAILURE
     TIMEOUT = TIMEOUT
     MAX_ITER_EXCEEDED = MAX_ITER_EXCEEDED
+    UNSUPPLIED = UNSUPPLIED
 
 __all__ = [name for name in dir(_ext) if not name.startswith("_")] + ["SolverStatusFlags", "parse_ejson_file"]

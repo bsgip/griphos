@@ -7,6 +7,7 @@ use crate::foundation::*;
 use crate::network::*;
 use crate::e_json::*;
 use crate::test_utils::*;
+use crate::{Connector, Line, Load, Source};
 
 /// Returns the path to the test_data directory.
 pub fn test_data_path(filename: &str) -> PathBuf {
@@ -53,6 +54,65 @@ pub fn test_netw_s(s: c64) -> Network {
     add_v_const(&mut netw, node_1.clone(), node_0.clone(), 1.0);
     add_s_const(&mut netw, node_0.clone(), node_1.clone(), s);
 
+    netw
+}
+
+/// Returns a simple test network with a single constant S connection and no source, so that it can't be supplied.
+pub fn test_netw_unsupplied_s(s: c64) -> Network {
+    let mut netw = Network::new();
+
+    let bus_0 = add_bus(&mut netw, vec![Phase::N]);
+    let node_0 = nd_id!(&bus_0.borrow().uid(), Phase::N);
+
+    let bus_1 = add_bus(&mut netw, vec![Phase::A]);
+    let node_1 = nd_id!(&bus_1.borrow().uid(), Phase::A);
+
+    add_ground(&mut netw, node_0.clone());
+    add_s_const(&mut netw, node_0.clone(), node_1.clone(), s);
+
+    netw
+}
+
+/// Returns a simple test network with two constant S connections in parallel and no source, so that it can't be
+/// supplied.
+pub fn test_netw_unsupplied_s_pair(s_1: c64, s_2: c64) -> Network {
+    let mut netw = test_netw_unsupplied_s(s_1);
+    add_s_const(&mut netw, nd_id!("bus_0", Phase::N), nd_id!("bus_1", Phase::A), s_2);
+    netw
+}
+
+/// Returns a three phase test network: a supplied bus, connected through a switch with the given state to a bus with a
+/// constant power load.
+pub fn test_netw_switched(switch_state: SwitchState) -> Network {
+    let mut netw = Network::new();
+    let abcn = vec![Phase::A, Phase::B, Phase::C, Phase::N];
+    for uid in ["bus_src", "bus_ld"] {
+        netw.add_bus(Bus::new(uid, abcn.clone(), 1.0)).unwrap();
+    }
+    let nodes = |bus: &str| -> Vec<NodeId> { abcn.iter().map(|p| nd_id!(bus, *p)).collect() };
+    netw.add_element(Source::new_wye_slack(1.0, 3, true).into_element("src", nodes("bus_src"), true)).unwrap();
+    let sw_nodes = nodes("bus_src").into_iter().chain(nodes("bus_ld")).collect::<Vec<_>>();
+    netw.add_element(Connector::new(sw_nodes.len(), switch_state).into_element("sw", sw_nodes)).unwrap();
+    let s = Some(vec![c!(0.1, 0.02); 3]);
+    netw.add_element(Load::new_wye(3, None, None, s, true).into_element("ld", nodes("bus_ld"))).unwrap();
+    netw
+}
+
+/// Returns a three phase test network: a supplied bus, with an unloaded (spur) line to a second bus.
+pub fn test_netw_spur() -> Network {
+    let mut netw = Network::new();
+    netw.add_bus(Bus::new("bus_src", vec![Phase::A, Phase::B, Phase::C, Phase::N], 1.0)).unwrap();
+    netw.add_bus(Bus::new("bus_end", vec![Phase::A, Phase::B, Phase::C], 1.0)).unwrap();
+    let src_nodes = [Phase::A, Phase::B, Phase::C, Phase::N].iter().map(|p| nd_id!("bus_src", *p)).collect();
+    netw.add_element(Source::new_wye_slack(1.0, 3, true).into_element("src", src_nodes, true)).unwrap();
+    let abc = [Phase::A, Phase::B, Phase::C];
+    netw.add_element(
+        Line::new_from_sym_seq(c!(0.1, 0.1), c!(0.3, 0.3), 3).unwrap().into_element(
+            "ln",
+            abc.iter().map(|p| nd_id!("bus_src", *p)).collect(),
+            abc.iter().map(|p| nd_id!("bus_end", *p)).collect(),
+        )
+    ).unwrap();
     netw
 }
 

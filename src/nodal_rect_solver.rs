@@ -1,6 +1,6 @@
 //! Nodal Rect Solver - a particular power flow solver.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use log::{debug, info};
@@ -251,6 +251,10 @@ pub struct NodalRectSolver {
 
     /// True if `nmod`'s values are known to be current, so the next solve needn't update them from the network.
     values_current: bool,
+
+    /// True if the island has a slack. If not, it isn't supplied: it isn't solved, but reported as unsupplied (see
+    /// [`SolverStatusFlags::UNSUPPLIED`]), and its voltages and currents are set to zero.
+    supplied: bool,
 }
 
 impl NodalRectSolver {
@@ -258,7 +262,11 @@ impl NodalRectSolver {
     ///
     /// The first solve uses the values in `nmod` as they are, rather than updating them from the network; later solves
     /// update them first.
+    ///
+    /// If `nmod` has no slack, it isn't supplied, so the solver isn't set up: solving reports the island as unsupplied,
+    /// and propagating sets its voltages and currents to zero.
     pub fn new(nmod: NetworkModel) -> NodalRectSolver {
+        let supplied = has_slack(&nmod);
         let mut solver = NodalRectSolver {
             params: Params::default(),
             nmod,
@@ -273,9 +281,12 @@ impl NodalRectSolver {
             jac_csc: CsMatI::empty(CompressedStorage::CSC, 0),
             jac_csc_idxs: vec![],
             values_current: true,
+            supplied,
         };
 
-        solver.init();
+        if supplied {
+            solver.init();
+        }
         solver
     }
 
@@ -1213,6 +1224,15 @@ impl NetworkSolver for NodalRectSolver {
     fn solve(&mut self, netw: &Network) -> SolverStatus {
         debug!("solve");
 
+        if !self.supplied {
+            // De-energised: zero voltages and currents, which are then propagated to the network as usual.
+            self.nmod.nm_nodes.iter_mut().for_each(|nd| nd.v = Some(C_ZERO));
+            self.nmod.nm_branches.iter_mut().for_each(|br| (br.v_01, br.i_01) = (Some(C_ZERO), Some(C_ZERO)));
+            let mut status = SolverStatus::default();
+            status.status.flags = SolverStatusFlags::SUCCESS | SolverStatusFlags::UNSUPPLIED;
+            return status;
+        }
+
         let start = Instant::now();
 
         let mut status = SolverStatus::default();
@@ -1320,6 +1340,12 @@ impl NetworkSolver for NodalRectSolver {
     }
 }
 
+// Does the model have a slack branch, i.e. one with both a controlled voltage magnitude and angle?
+fn has_slack(nmod: &NetworkModel) -> bool {
+    let vang_idxs: HashSet<usize> = nmod.vang_const.indices().iter().copied().collect();
+    nmod.vmag_const.indices().iter().any(|i| vang_idxs.contains(i))
+}
+
 inventory::submit! {
     SolverPlugin {
         key: "nodal_rect",
@@ -1370,6 +1396,31 @@ mod tests {
     #[test] fn test_solver_s_cplx() {
         configure_logging();
         test_network(test_netw_s(c!(0.123, 0.0234)));
+    }
+
+    // Solves an unsupplied network, and checks that it's reported as unsupplied (and successful), with zero voltages.
+    // Without the check for a slack, the solver would "converge" with nonsense voltages: for a single constant S
+    // connection, each iteration doubles the voltage and halves the residual until it's below the tolerance; for two
+    // connections with opposite powers, any voltage solves the equations, so it stays at its initial value.
+    fn check_unsupplied(mut netw: Network) {
+        let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+        assert!(!result.statuses.is_empty());
+        for status in result.statuses.iter() {
+            assert!(status.status.flags.contains(SolverStatusFlags::SUCCESS | SolverStatusFlags::UNSUPPLIED));
+        }
+        for bus in netw.buses() {
+            assert!(bus.borrow().vs().all(|v| v == C_ZERO), "bus {} has non-zero voltages", bus.borrow().uid());
+        }
+    }
+
+    #[test] fn test_solver_unsupplied_s() {
+        configure_logging();
+        check_unsupplied(test_netw_unsupplied_s(c!(0.123, 0.0)));
+    }
+
+    #[test] fn test_solver_unsupplied_s_pair() {
+        configure_logging();
+        check_unsupplied(test_netw_unsupplied_s_pair(c!(0.123, 0.0), c!(-0.123, 0.0)));
     }
 
     #[test] fn test_solver_yy() {

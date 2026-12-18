@@ -165,4 +165,67 @@ mod tests {
         assert_ne!(new_hash, hash);
         assert_eq!(solvers.structure_hash(), new_hash);
     }
+
+    fn bus_vs_of(netw: &Network, bus_uid: &str) -> Vec<c64> {
+        netw.bus(bus_uid).unwrap().borrow().vs().collect()
+    }
+
+    #[test]
+    fn test_switched_section_unsupplied() {
+        // Nothing couples the phases in this network, and each phase's circuit closes through ground, so each phase is
+        // its own island. Hence the checks below are per kind of island rather than on the number of islands.
+        let unsupplied = SolverStatusFlags::SUCCESS | SolverStatusFlags::UNSUPPLIED;
+        let count = |statuses: &[SolverStatus], flags: SolverStatusFlags| {
+            statuses.iter().filter(|s| s.status.flags == flags).count()
+        };
+
+        // Closed: all islands are supplied.
+        let mut netw = test_netw_switched(SwitchState::Closed);
+        let SolveNetworkResult {statuses, solvers} = solve_network(&mut netw, "nodal_rect", None).unwrap();
+        assert_eq!(count(&statuses, SolverStatusFlags::SUCCESS), statuses.len());
+        assert!(bus_vs_of(&netw, "bus_ld")[..3].iter().all(|v| v.norm() > 0.9));
+
+        // Open: the load's section only touches the supplied section at ground, so its islands (one per phase) are
+        // unsupplied, with zero voltages and currents; the supplied islands solve as normal.
+        netw.element("sw").unwrap().downcast::<Connector>().unwrap().borrow_mut().switch_state = SwitchState::Open;
+        let SolveNetworkResult {statuses, solvers} = solve_network(&mut netw, "nodal_rect", Some(solvers)).unwrap();
+        assert_eq!(count(&statuses, unsupplied), 3);
+        assert_eq!(count(&statuses, SolverStatusFlags::SUCCESS), statuses.len() - 3);
+        assert!(bus_vs_of(&netw, "bus_src")[..3].iter().all(|v| (v.norm() - 1.0).abs() < 1e-9));
+        assert!(bus_vs_of(&netw, "bus_ld").iter().all(|&v| v == C_ZERO));
+        let ld = netw.element("ld").unwrap();
+        assert!(ld.borrow().branches().all(|br| br.v() == C_ZERO && br.i() == C_ZERO));
+
+        // Reusing the solvers, with the switch still open.
+        let SolveNetworkResult {statuses, ..} = solve_network(&mut netw, "nodal_rect", Some(solvers)).unwrap();
+        assert_eq!(count(&statuses, unsupplied), 3);
+        assert!(bus_vs_of(&netw, "bus_ld").iter().all(|&v| v == C_ZERO));
+    }
+
+    #[test]
+    fn test_transformer_single_island() {
+        // All the secondary windings of a Dyn11 transformer end at the grounded neutral; the transformer must still be
+        // in a single, supplied island, with an energised secondary.
+        let mut netw = test_netw_ejson("netw-txdyn11.json", None);
+        let mods = NetworkModels::new(&netw);
+        assert_eq!(mods.islands.len(), 1);
+        let SolveNetworkResult {statuses, ..} = solve_network(&mut netw, "nodal_rect", None).unwrap();
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].status.flags, SolverStatusFlags::SUCCESS);
+        assert!(bus_vs_of(&netw, "node_2").iter().all(|v| v.norm() > 0.1));
+    }
+
+    #[test]
+    fn test_spur_line() {
+        // The end of an unloaded line isn't on a cycle, but solves fine: the line carries no current, so the end of the
+        // line has the same voltages as the source.
+        let mut netw = test_netw_spur();
+        let SolveNetworkResult {statuses, ..} = solve_network(&mut netw, "nodal_rect", None).unwrap();
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].status.flags, SolverStatusFlags::SUCCESS);
+        let (v_src, v_end) = (bus_vs_of(&netw, "bus_src"), bus_vs_of(&netw, "bus_end"));
+        for (a, b) in v_src[..3].iter().zip(&v_end) {
+            assert!((a - b).norm() < 1e-9, "source {a} vs end of line {b}");
+        }
+    }
 }

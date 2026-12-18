@@ -174,6 +174,11 @@ def test_connector_switch_state():
     assert netw.element("sw").switch_state == gr.SwitchState.Open
     assert not netw.element("sw").is_live
     result = gr.solve_network(netw, "nodal_rect")
+    # The load's section is now unsupplied: it isn't solved, and its voltages are zero.
+    flags = [gr.SolverStatusFlags(s.status.flags) for s in result.statuses]
+    assert all(gr.SolverStatusFlags.SUCCESS in f for f in flags)
+    assert any(gr.SolverStatusFlags.UNSUPPLIED in f for f in flags)
+    assert all(v == 0 for v in netw.bus("b2").vs())
 
     sw.switch_state = gr.SwitchState.Closed
     assert netw.element("sw").is_live

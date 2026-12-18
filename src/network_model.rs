@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, HashMap};
 use std::ops::{Add, MulAssign};
 use std::vec::Vec;
 
+use log::debug;
 use petgraph::graph::UnGraph;
 use petgraph::prelude::{NodeIndex};
 use petgraph::algo::kosaraju_scc;
@@ -201,37 +202,69 @@ impl NetworkModel {
     }
 
     /// Splits a master NetworkModel into islands.
+    ///
+    /// The islands are the connected components of the network, not counting connections through ground. Ground is a
+    /// node with a fixed voltage, so if it's the only point at which two sub-networks touch, the currents in each are
+    /// independent, and each can be solved separately. Each island therefore gets its own copy of the ground node, if
+    /// any of its branches are connected to ground.
+    ///
+    /// Branches with both ends at ground aren't included in any island.
     pub fn islands(&self) -> Result<Vec<NetworkModel>, String> {
-        // Ensure that transformers don't separate out two components that should be together.
-        // We do this by adding extra edges to the structure.
+        // All grounded nodes have been merged into (at most) a single ground node.
+        let ground = self.nm_nodes.iter().position(|nd| nd.is_grounded);
+        let is_ground = |nd_idx: usize| Some(nd_idx) == ground;
+        let non_ground_end = |br: &NmBranch| [br.nd_0_idx, br.nd_1_idx].into_iter().find(|&i| !is_ground(i));
 
-        let mut sg_plus = self.structure_graph.clone();
+        // The graph used to find the islands: all nodes, and all branches that aren't connected to ground.
+        let mut island_graph: UnGraph<(), ()> = UnGraph::new_undirected();
+        self.nm_nodes.iter().for_each(|_| {island_graph.add_node(());});
+        for br in self.nm_branches.iter().filter(|br| !is_ground(br.nd_0_idx) && !is_ground(br.nd_1_idx)) {
+            island_graph.add_edge(NodeIndex::new(br.nd_0_idx), NodeIndex::new(br.nd_1_idx), ());
+        }
 
+        // Ensure that magnetically coupled branches (e.g. transformer windings) are in the same island, by adding
+        // phantom edges between them. These must join non-ground ends of the branches, since ground isn't in the
+        // graph (e.g. all the secondary windings of a Dyn11 transformer end at the grounded neutral).
         for (_, (ibr, jbr)) in self.y_const.iter() {
-            let n_bri_0 = self.nm_branches[ibr].nd_0_idx;
-            let n_bri_1 = self.nm_branches[ibr].nd_1_idx;
-            let n_brj_0 = self.nm_branches[jbr].nd_0_idx;
-            let n_brj_1 = self.nm_branches[jbr].nd_1_idx;
-            if [n_bri_0, n_bri_1, n_brj_0, n_brj_1].into_iter().collect::<HashSet<usize>>().len() == 4 {
-                sg_plus.add_edge(NodeIndex::new(n_bri_0), NodeIndex::new(n_brj_1), ());
+            if ibr == jbr {
+                continue;
+            }
+            if let (Some(nd_i), Some(nd_j)) =
+                (non_ground_end(&self.nm_branches[ibr]), non_ground_end(&self.nm_branches[jbr]))
+                && nd_i != nd_j
+            {
+                island_graph.add_edge(NodeIndex::new(nd_i), NodeIndex::new(nd_j), ());
             }
         }
 
-        let ccs = kosaraju_scc(&sg_plus);
+        // The islands are the connected components, apart from ground on its own.
+        let ccs: Vec<Vec<usize>> = kosaraju_scc(&island_graph).into_iter()
+            .map(|cc| cc.into_iter().map(|nd| nd.index()).collect::<Vec<usize>>())
+            .filter(|cc| !(cc.len() == 1 && is_ground(cc[0])))
+            .collect();
 
         let mut nd_idx_to_island: HashMap<usize, usize> = HashMap::new();
         let mut nd_idxs_of_island: Vec<BTreeSet<usize>> = (0..ccs.len()).map(|_| BTreeSet::new()).collect();
-        for (island_idx, cci) in ccs.iter().enumerate() {
-            for nd_idx in cci {
-                nd_idx_to_island.insert(nd_idx.index(), island_idx);
-                nd_idxs_of_island[island_idx].insert(nd_idx.index());
+        for (island_idx, cc) in ccs.iter().enumerate() {
+            for &nd_idx in cc {
+                nd_idx_to_island.insert(nd_idx, island_idx);
+                nd_idxs_of_island[island_idx].insert(nd_idx);
             }
         }
 
+        // Each branch belongs to the island of its non-ground end(s). If it's connected to ground, its island gets a
+        // copy of the ground node.
         let mut nm_br_idxs_of_island: Vec<BTreeSet<usize>> = (0..ccs.len()).map(|_| BTreeSet::new()).collect();
         for (nm_br_idx, nm_br) in self.nm_branches.iter().enumerate() {
-            let island_idx = nd_idx_to_island[&nm_br.nd_0_idx];
+            let Some(nd_idx) = non_ground_end(nm_br) else {
+                debug!("Branch {nm_br_idx} has both ends at ground, so isn't in any island.");
+                continue;
+            };
+            let island_idx = nd_idx_to_island[&nd_idx];
             nm_br_idxs_of_island[island_idx].insert(nm_br_idx);
+            if let Some(gnd) = ground && (is_ground(nm_br.nd_0_idx) || is_ground(nm_br.nd_1_idx)) {
+                nd_idxs_of_island[island_idx].insert(gnd);
+            }
         }
 
         let nd_idxs_of_island: Vec<Vec<usize>> = nd_idxs_of_island.into_iter()
@@ -733,6 +766,7 @@ mod tests {
         let mods = NetworkModels::new(&netw);
         println!("{:?}", mods.master.y_const.to_dense());
         println!("{}", graph_dot(&mods.master.structure_graph));
-        assert!(mods.islands.len() == 1)
+        // Two copies of the same network, which only touch at ground, so they're separate islands.
+        assert!(mods.islands.len() == 2);
     }
 }

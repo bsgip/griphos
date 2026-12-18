@@ -21,10 +21,13 @@ bitflags! {
         const LINEAR_SOLVER_FAILURE = 0b0000_0100;
         const TIMEOUT = 0b0000_1000;
         const MAX_ITER_EXCEEDED = 0b0001_0000;
+        /// The solver decided that the island isn't supplied (e.g. it has no slack), so didn't solve it: it's treated
+        /// as de-energised, with zero voltages and currents. This is set together with `SUCCESS`.
+        const UNSUPPLIED = 0b0010_0000;
     }
 }
 
-const SOLVER_STATUS_ORS: SolverStatusFlags = SolverStatusFlags::from_bits(0b0001_1110).unwrap();
+const SOLVER_STATUS_ORS: SolverStatusFlags = SolverStatusFlags::from_bits(0b0011_1110).unwrap();
 const SOLVER_STATUS_ANDS: SolverStatusFlags = SolverStatusFlags::from_bits(0b0000_0001).unwrap();
 
 impl SolverStatusFlags {
@@ -289,7 +292,7 @@ impl NetworkSolvers {
 /// [`solve_network`] splits the problem into network into islands, and records results for each island. It also returns
 /// the solvers that were used by the [`solve_network`] call, for possible later reuse.
 pub struct SolveNetworkResult {
-    /// The solve statuses, per island.
+    /// The solve statuses, per island, in the same order as [`NetworkSolvers::solvers`].
     pub statuses: Vec<SolverStatus>,
     /// The solvers that were used by the call.
     ///
@@ -304,6 +307,11 @@ pub struct SolveNetworkResult {
 /// for the new solve call, meaning that we don't need to do the work of creating solvers from scratch. This makes it
 /// much more efficient to perform multiple solve calls, e.g. solve the network every five minutes during a day long
 /// horizon.
+///
+/// Each island is solved by its own solver, and if successful, the solution is propagated to the network; otherwise,
+/// the island's voltages and currents are left as they were. A solver may decide that its island isn't supplied (e.g.
+/// the `nodal_rect` solver requires a slack); it then doesn't solve it, but reports it as unsupplied (see
+/// [`SolverStatusFlags::UNSUPPLIED`]), and treats it as de-energised, with zero voltages and currents.
 ///
 /// Between calls, values in the network such as load powers and source setpoints may change, and reused solvers will
 /// pick up the changes. Supplied solvers are only reused if the network's [`Network::structure_hash`] matches the one
