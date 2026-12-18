@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use bitflags::Flags;
 use pyo3_stub_gen::Result;
 
 const STUB_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/python/griphos/__init__.pyi");
@@ -8,10 +9,55 @@ fn main() -> Result<()> {
     let stub = griphos_py::stub_info()?;
     stub.generate()?;
 
-    // Make the stub executable as Python, so that tools that evaluate it (e.g. pdoc) can use it.
+    // Make the stub executable as Python, so that tools that evaluate it (e.g. pdoc) can use it, and add the parts of
+    // the API that pyo3-stub-gen doesn't know about.
     let content = std::fs::read_to_string(STUB_PATH)?;
-    std::fs::write(STUB_PATH, postpone_annotations(&order_classes_after_bases(&unnest_variant_bases(&content))))?;
+    let content = postpone_annotations(&order_classes_after_bases(&unnest_variant_bases(&content)));
+    std::fs::write(STUB_PATH, add_non_rust_items(&content))?;
     Ok(())
+}
+
+// The constants exported by `#[pymodule_export] const` in `lib.rs`, with their Python types.
+const CONSTANTS: [(&str, &str); 9] = [
+    ("C_ZERO", "complex"), ("C_ONE", "complex"), ("C_I", "complex"),
+    ("SQRT_2", "float"), ("SQRT_2_INV", "float"), ("SQRT_3", "float"), ("SQRT_3_INV", "float"),
+    ("PI", "float"), ("TAU", "float"),
+];
+
+// Adds the parts of the API that aren't defined by Rust classes or functions, so aren't in the generated stub: the
+// module constants, the solver status flag constants (added to the module when it's loaded), and what `__init__.py`
+// defines or imports.
+fn add_non_rust_items(content: &str) -> String {
+    let flags: Vec<(&str, u8)> = griphos::SolverStatusFlags::FLAGS.iter()
+        .map(|flag| (flag.name(), flag.value().bits()))
+        .collect();
+
+    // Imports, before `__all__`.
+    let all_start = content.find("__all__ = [\n").expect("no __all__ in stub");
+    let (before, after) = content.split_at(all_start);
+    let mut out = format!("{before}from .utils import parse_ejson_file as parse_ejson_file\n");
+
+    // Add the names to `__all__`, keeping it sorted.
+    let all_end = after.find("\n]\n").expect("unterminated __all__ in stub");
+    let (all_list, rest) = after.split_at(all_end);
+    let mut names: Vec<String> = all_list.lines().skip(1).map(|l| l.trim().trim_end_matches(',').to_string()).collect();
+    names.extend(["\"SolverStatusFlags\"", "\"parse_ejson_file\""].map(String::from));
+    names.extend(flags.iter().map(|(name, _)| format!("\"{name}\"")));
+    names.extend(CONSTANTS.iter().map(|(name, _)| format!("\"{name}\"")));
+    names.sort();
+    out.push_str("__all__ = [\n");
+    names.iter().for_each(|name| out.push_str(&format!("    {name},\n")));
+    out.push_str(rest.strip_prefix("\n").unwrap());
+
+    // The constants, the flag constants and the `SolverStatusFlags` class.
+    out.push_str("\n# Constants.\n");
+    CONSTANTS.iter().for_each(|(name, ty)| out.push_str(&format!("{name}: builtins.{ty}\n")));
+    out.push_str("\n# Solver status flags, added to the module when it's loaded.\n");
+    flags.iter().for_each(|(name, _)| out.push_str(&format!("{name}: builtins.int\n")));
+    out.push_str("\n@typing.final\nclass SolverStatusFlags(enum.IntFlag):\n");
+    out.push_str("    r\"\"\"\n    Flags reported in `SolverStatusItem.flags`.\n    \"\"\"\n");
+    flags.iter().for_each(|(name, bits)| out.push_str(&format!("    {name} = {bits}\n")));
+    out
 }
 
 // Postpone evaluation of annotations, so that classes can be referenced before they are defined.

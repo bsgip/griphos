@@ -6,33 +6,51 @@ from __future__ import annotations
 import builtins
 import enum
 import typing
+from .utils import parse_ejson_file as parse_ejson_file
 __all__ = [
     "Branch",
     "BranchId",
     "Bus",
+    "C_I",
+    "C_ONE",
+    "C_ZERO",
     "Connector",
     "Element",
+    "FAILURE",
     "GenericElement",
     "Grounding",
+    "LINEAR_SOLVER_FAILURE",
     "Line",
     "Load",
+    "MAX_ITER_EXCEEDED",
     "Network",
     "NetworkSolvers",
     "NodeId",
+    "PI",
     "Phase",
+    "SQRT_2",
+    "SQRT_2_INV",
+    "SQRT_3",
+    "SQRT_3_INV",
+    "SUCCESS",
     "SolveNetworkResult",
     "SolverStatus",
+    "SolverStatusFlags",
     "SolverStatusItem",
     "Source",
     "SourceControl",
     "SwitchState",
+    "TAU",
+    "TIMEOUT",
     "Transformer",
     "TransformerTaps",
     "TransformerTapsData",
+    "UNSUPPLIED",
     "ejson_phase_map_abcng",
     "ejson_phase_map_rwbng",
     "nd_id",
     "parse_ejson",
+    "parse_ejson_file",
     "solve_network",
     "typical_tx_z_series",
 ]
@@ -1009,7 +1027,7 @@ def parse_ejson(file: typing.Any, phase_map: typing.Mapping[builtins.str, Phase]
     Parse an e-JSON file like object into a Network.
     """
 
-def solve_network(netw: Network, solver_name: builtins.str, solvers: typing.Optional[NetworkSolvers]) -> SolveNetworkResult:
+def solve_network(netw: Network, solver_name: builtins.str, solvers: typing.Optional[NetworkSolvers] = None) -> SolveNetworkResult:
     r"""
     Solves the network using the given solver (specified as a key).
     
@@ -1038,3 +1056,34 @@ def typical_tx_z_series(s_va: builtins.float, v_v: builtins.float) -> builtins.c
         The series impedance.
     """
 
+
+# Constants.
+C_ZERO: builtins.complex
+C_ONE: builtins.complex
+C_I: builtins.complex
+SQRT_2: builtins.float
+SQRT_2_INV: builtins.float
+SQRT_3: builtins.float
+SQRT_3_INV: builtins.float
+PI: builtins.float
+TAU: builtins.float
+
+# Solver status flags, added to the module when it's loaded.
+SUCCESS: builtins.int
+FAILURE: builtins.int
+LINEAR_SOLVER_FAILURE: builtins.int
+TIMEOUT: builtins.int
+MAX_ITER_EXCEEDED: builtins.int
+UNSUPPLIED: builtins.int
+
+@typing.final
+class SolverStatusFlags(enum.IntFlag):
+    r"""
+    Flags reported in `SolverStatusItem.flags`.
+    """
+    SUCCESS = 1
+    FAILURE = 2
+    LINEAR_SOLVER_FAILURE = 4
+    TIMEOUT = 8
+    MAX_ITER_EXCEEDED = 16
+    UNSUPPLIED = 32

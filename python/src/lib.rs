@@ -52,6 +52,7 @@ mod griphos {
     #[pymodule_export] use super::transformer::{
         Transformer, TransformerTaps, TransformerTapsData, typical_tx_z_series
     };
+    // These constants are also listed in `src/bin/stub_gen.rs` (`CONSTANTS`), for the type stub.
     #[pymodule_export] const C_ZERO: gr::c64 = gr::C_ZERO;
     #[pymodule_export] const C_ONE: gr::c64 = gr::C_ONE;
     #[pymodule_export] const C_I: gr::c64 = gr::C_I;

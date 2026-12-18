@@ -125,9 +125,9 @@ fn unknown_solver_to_pyerr(err: gr::UnknownSolver) -> PyErr {
 ///     netw: The network to solve for.
 ///     solver_name: The solver selection key, such as "nodal_rect".
 ///     solvers: Optional `NetworkSolvers` from a previous call; if supplied will reuse these if possible.
+#[gen_stub_pyfunction]
 #[pyfunction]
 #[pyo3(signature = (netw, solver_name, solvers=None))]
-#[gen_stub_pyfunction]
 pub fn solve_network(
     py: Python,
     netw: &mut Network,
