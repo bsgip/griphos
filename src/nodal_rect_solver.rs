@@ -720,7 +720,7 @@ impl NodalRectSolver {
                         }
                     }
                 }
-                if let Some(ieqn) = nd_info_im0.ieqn_kcl_im {
+                if let Some(ieqn) = nd_info_ima.ieqn_kcl_im {
                     self.rhs[ieqn] += sgn_ima * add_kcli0;
                     for (nd_info_imb, sgn_imb) in [(&nd_info_im0, 1.0), (&nd_info_im1, -1.0)] {
                         let sgn = sgn_ima * sgn_imb;
@@ -1450,23 +1450,30 @@ mod tests {
 
     // A constant current component draws a current of constant magnitude, whose angle follows its voltage, so the power
     // it draws is |v| i. This is checked for all three phases, since the voltage angles of phases B and C aren't zero.
+    // The load is behind a line, so that its voltages are solved for rather than fixed by the source.
     #[test] fn test_solver_i_const_phasing() {
         configure_logging();
         let mut netw = Network::new();
         let abcn = vec![Phase::A, Phase::B, Phase::C, Phase::N];
         netw.add_bus(Bus::new("bus", abcn.clone(), 1.0)).unwrap();
+        netw.add_bus(Bus::new("bus_ld", abcn.clone(), 1.0)).unwrap();
         let nodes: Vec<NodeId> = abcn.iter().map(|p| nd_id!("bus", *p)).collect();
+        let nodes_ld: Vec<NodeId> = abcn.iter().map(|p| nd_id!("bus_ld", *p)).collect();
         netw.add_element(crate::Source::new_wye_slack(1.0, 3, true).into_element("src", nodes.clone(), true)).unwrap();
+        let line = crate::Line::new_from_sym_seq(c!(0.1, 0.3), c!(0.3, 0.9), 3).unwrap();
+        netw.add_element(line.into_element("line", nodes[..3].to_vec(), nodes_ld[..3].to_vec())).unwrap();
         let i = vec![c!(0.1, 0.02), c!(0.2, -0.03), c!(0.15, 0.01)];
-        netw.add_element(crate::Load::new_wye(3, None, Some(i.clone()), None, true).into_element("ld", nodes)).unwrap();
+        netw.add_element(crate::Load::new_wye(3, None, Some(i.clone()), None, true).into_element("ld", nodes_ld)).unwrap();
 
         let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
         assert!(result.statuses.iter().all(|s| s.status.flags.contains(SolverStatusFlags::SUCCESS)));
 
         let ld = netw.element("ld").unwrap();
-        for (br, i_m) in ld.borrow().branches().zip(&i) {
+        let line = netw.element("line").unwrap();
+        for ((br, br_line), i_m) in ld.borrow().branches().zip(line.borrow().branches()).zip(&i) {
             let (s, s_expected) = (br.v() * br.i().conj(), br.v().norm() * i_m);
             assert!((s - s_expected).norm() < 1e-9, "power drawn {s} vs |v| i = {s_expected}");
+            assert!((br_line.i() - br.i()).norm() < 1e-6, "line current {} vs load current {}", br_line.i(), br.i());
         }
     }
 
