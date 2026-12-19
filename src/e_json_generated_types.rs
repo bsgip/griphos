@@ -396,6 +396,10 @@ impl ::std::convert::TryFrom<::std::string::String> for InfeederType {
 #[serde(untagged)]
 pub enum Line {
     Variant0 {
+        #[doc = "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        b0_chg: ::std::option::Option<f64>,
+        #[doc = "Total positive sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         b_chg: ::std::option::Option<f64>,
         cons: TwoConnections,
@@ -426,17 +430,51 @@ pub enum Line {
         type_: LineVariant1Type,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         user_data: ::std::option::Option<UserData>,
+        #[doc = "[Deprecated] Use z_matrix and y_shunt_matrix instead"]
         y_bus: ComplexMatrix,
     },
+    Variant2 {
+        cons: TwoConnections,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        i_max: ::std::option::Option<IMax>,
+        id: ComponentId,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        in_service: ::std::option::Option<InService>,
+        #[doc = "Line length"]
+        length: f64,
+        #[serde(rename = "type")]
+        type_: LineVariant2Type,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        user_data: ::std::option::Option<UserData>,
+        #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line"]
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        y_shunt_matrix: ::std::option::Option<ComplexMatrix>,
+        #[doc = "Series impedance matrix, in Ohms per length unit"]
+        z_matrix: ComplexMatrix,
+    },
 }
-#[doc = "Line impedance expressed as a bus/nodal admittance matrix, in Ohms per length unit"]
+#[doc = "Line impedance as phase matrices per length unit, using a pi model. Each matrix is n x n, where n is the number of phases in each of the line's connections, and its rows and columns follow the order of the phases in the connections. A neutral conductor is included if N is among the connections' phases; otherwise the matrices are Kron reduced"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
+pub struct LineImpedanceMatrix {
+    #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line"]
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub y_shunt_matrix: ::std::option::Option<ComplexMatrix>,
+    #[doc = "Series impedance matrix, in Ohms per length unit"]
+    pub z_matrix: ComplexMatrix,
+}
+#[doc = "[Deprecated] This is ambiguously defined, and will be removed in a future version; use line_impedance_matrix (z_matrix and y_shunt_matrix) instead. Line impedance expressed as a bus/nodal admittance matrix, in Ohms per length unit"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct LineImpedanceYBus {
+    #[doc = "[Deprecated] Use z_matrix and y_shunt_matrix instead"]
     pub y_bus: ComplexMatrix,
 }
-#[doc = "Line impedance as positive and zero sequence Ohms per length unit. Negative sequence is assumed to be same as positive"]
+#[doc = "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct LineImpedanceZZ0 {
+    #[doc = "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub b0_chg: ::std::option::Option<f64>,
+    #[doc = "Total positive sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub b_chg: ::std::option::Option<f64>,
     pub z: ComplexNumber,
@@ -508,10 +546,46 @@ impl ::std::convert::TryFrom<::std::string::String> for LineVariant1Type {
         value.parse()
     }
 }
+#[doc = "`LineVariant2Type`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum LineVariant2Type {
+    Line,
+}
+impl ::std::fmt::Display for LineVariant2Type {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Line => f.write_str("Line"),
+        }
+    }
+}
+impl ::std::str::FromStr for LineVariant2Type {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "Line" => Ok(Self::Line),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for LineVariant2Type {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for LineVariant2Type {
+    type Error = self::error::ConversionError;
+    fn try_from(value: ::std::string::String) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 #[doc = "A load"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct Load {
     pub cons: OneConnection,
+    #[doc = "Constant current component of the load in A, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. The current has a constant magnitude, and its angle follows the voltage v across it, so that the power drawn is |v| i; thus i = s_nom / |v_nom| for a load drawing s_nom at voltage magnitude |v_nom|"]
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub i: ::std::vec::Vec<ComplexNumber>,
     pub id: ComponentId,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub in_service: ::std::option::Option<InService>,
@@ -523,6 +597,9 @@ pub struct Load {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub user_data: ::std::option::Option<UserData>,
     pub wiring: Wiring,
+    #[doc = "Constant admittance component of the load in S, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. This is the physical admittance G + jB, so a load consuming real power has G > 0, and a capacitor has B > 0"]
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub y: ::std::vec::Vec<ComplexNumber>,
 }
 #[doc = "`LoadType`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

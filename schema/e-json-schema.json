@@ -9,7 +9,7 @@
             "title": "e-JSON Version",
             "type": "string",
             "description": "Version number in the form a.b.c. Versions start at 1.0; a increments at major breaking changes, b increments at minor breaking changes, and c increments for non-breaking changes",
-            "pattern": "[0-9]+.[0-9]+.[0.9]+",
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
             "examples": ["1.0.0"]
         },
         "id": {
@@ -383,6 +383,24 @@
                         "$ref": "#/$defs/complex_number"
                     },
                     "minItems": 1
+                },
+                "y": {
+                    "title": "Load Constant Admittance",
+                    "type": "array",
+                    "description": "Constant admittance component of the load in S, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. This is the physical admittance G + jB, so a load consuming real power has G > 0, and a capacitor has B > 0",
+                    "items": {
+                        "$ref": "#/$defs/complex_number"
+                    },
+                    "minItems": 1
+                },
+                "i": {
+                    "title": "Load Constant Current",
+                    "type": "array",
+                    "description": "Constant current component of the load in A, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. The current has a constant magnitude, and its angle follows the voltage v across it, so that the power drawn is |v| i; thus i = s_nom / |v_nom| for a load drawing s_nom at voltage magnitude |v_nom|",
+                    "items": {
+                        "$ref": "#/$defs/complex_number"
+                    },
+                    "minItems": 1
                 }
             },
             "required": ["id", "type", "cons", "wiring"]
@@ -390,7 +408,7 @@
         "line_impedance_z_z0": {
             "title": "Line Impedance per Length as Sequence Components",
             "type": "object",
-            "description": "Line impedance as positive and zero sequence Ohms per length unit. Negative sequence is assumed to be same as positive",
+            "description": "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive",
             "properties": {
                 "z": {
                     "$ref": "#/$defs/complex_number"
@@ -399,6 +417,13 @@
                     "$ref": "#/$defs/complex_number"
                 },
                 "b_chg": {
+                    "title": "Charging Susceptance",
+                    "description": "Total positive sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line",
+                    "type": "number"
+                },
+                "b0_chg": {
+                    "title": "Zero Sequence Charging Susceptance",
+                    "description": "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg",
                     "type": "number"
                 }
             },
@@ -407,13 +432,34 @@
         "line_impedance_y_bus": {
             "title": "Line Impedance per length unit as Bus Admittance Matrix",
             "type": "object",
-            "description": "Line impedance expressed as a bus/nodal admittance matrix, in Ohms per length unit",
+            "description": "[Deprecated] This is ambiguously defined, and will be removed in a future version; use line_impedance_matrix (z_matrix and y_shunt_matrix) instead. Line impedance expressed as a bus/nodal admittance matrix, in Ohms per length unit",
+            "deprecated": true,
             "properties": {
                 "y_bus": {
-                    "$ref": "#/$defs/complex_matrix"
+                    "$ref": "#/$defs/complex_matrix",
+                    "description": "[Deprecated] Use z_matrix and y_shunt_matrix instead",
+                    "deprecated": true
                 }
             },
             "required": ["y_bus"]
+        },
+        "line_impedance_matrix": {
+            "title": "Line Impedance per Length as Phase Matrices",
+            "type": "object",
+            "description": "Line impedance as phase matrices per length unit, using a pi model. Each matrix is n x n, where n is the number of phases in each of the line's connections, and its rows and columns follow the order of the phases in the connections. A neutral conductor is included if N is among the connections' phases; otherwise the matrices are Kron reduced",
+            "properties": {
+                "z_matrix": {
+                    "title": "Series Impedance Matrix",
+                    "description": "Series impedance matrix, in Ohms per length unit",
+                    "$ref": "#/$defs/complex_matrix"
+                },
+                "y_shunt_matrix": {
+                    "title": "Shunt Admittance Matrix",
+                    "description": "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line",
+                    "$ref": "#/$defs/complex_matrix"
+                }
+            },
+            "required": ["z_matrix"]
         },
         "Line": {
             "title": "Line Component",
@@ -449,6 +495,9 @@
                 },
                 {
                     "$ref": "#/$defs/line_impedance_y_bus"
+                },
+                {
+                    "$ref": "#/$defs/line_impedance_matrix"
                 }
             ]
         },
