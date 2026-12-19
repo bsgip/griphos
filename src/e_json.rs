@@ -186,14 +186,23 @@ fn convert_to_network(schema: Root, ejson_phase_map: &HashMap<String, Phase>) ->
                 warn!("Unimplemented ejson {type_}. Ignoring.");
             },
             Component::Line(ejt::Line::Variant0{
-                b_chg, cons, i_max, id, in_service, length, type_: _, user_data: _, z, z0
+                b0_chg, b_chg, cons, i_max, id, in_service, length, type_: _, user_data: _, z, z0
             }) => {
-                handle_line_variant_0(&mut netw, ejson_phase_map, id, cons, in_service, i_max, z, z0, b_chg, *length);
+                handle_line_variant_0(
+                    &mut netw, ejson_phase_map, id, cons, in_service, i_max, z, z0, b_chg, b0_chg, *length
+                )?;
             },
             Component::Line(ejt::Line::Variant1{
                 cons, i_max, id, in_service, length, type_, user_data, y_bus
             }) => {
                 warn!("Unimplemented ejson {type_}. Ignoring.");
+            },
+            Component::Line(ejt::Line::Variant2{
+                cons, i_max: _, id, in_service, length, type_: _, user_data: _, y_shunt_matrix, z_matrix
+            }) => {
+                handle_line_variant_2(
+                    &mut netw, ejson_phase_map, id, cons, in_service, z_matrix, y_shunt_matrix, *length
+                )?;
             },
             Component::Transformer(transformer @ ejt::Transformer::Variant0 {..}) => {
                 handle_transformer(&mut netw, ejson_phase_map, transformer).unwrap();
@@ -209,11 +218,9 @@ fn convert_to_network(schema: Root, ejson_phase_map: &HashMap<String, Phase>) ->
                 handle_connector(&mut netw, ejson_phase_map, id, cons, in_service, i_max, switch_state).unwrap();
             },
             Component::Load(ejt::Load{
-                cons, id, s, type_: _, user_data: _, wiring, in_service,
+                cons, i, id, s, type_: _, user_data: _, wiring, in_service, y,
             }) => {
-                // KLUDGE: typify is messing up due to the fact that s is optional but has min_items 1.
-                let s: Option<Vec<ejt::ComplexNumber>> = if s.is_empty() {None} else {Some(s.clone())};
-                handle_load(&mut netw, ejson_phase_map, id, cons, wiring, in_service, &s).unwrap();
+                handle_load(&mut netw, ejson_phase_map, id, cons, wiring, in_service, y, i, s).unwrap();
             },
         };
     }
@@ -301,18 +308,52 @@ fn handle_infeeder(
 fn handle_line_variant_0(
     netw: &mut Network, ejson_phase_map: &HashMap<String, Phase>,
     id: &str, cons: &ejt::TwoConnections, in_service: &Option<ejt::InService>, i_max: &Option<ejt::IMax>,
-    z: &ejt::ComplexNumber, z0: &ejt::ComplexNumber, b_chg: &Option<f64>, length: f64
+    z: &ejt::ComplexNumber, z0: &ejt::ComplexNumber, b_chg: &Option<f64>, b0_chg: &Option<f64>, length: f64
 ) -> Result<(), String> {
     let nd_ids = get_nd_ids(&cons.0, ejson_phase_map);
     let [nd_ids_0, nd_ids_1] = nd_ids.as_slice() else {panic!("Expected 2 elements")};
     let n_phases = nd_ids_0.len();
     let z = length * convert_complex(z, Z_FACTOR);
     let z0= length * convert_complex(z0, Z_FACTOR);
-    if !b_chg.is_none() {
-        warn!("Unimplemented b_chg for e-JSON line. Ignoring.");
+    if b_chg.is_some() || b0_chg.is_some() {
+        warn!("Unimplemented b_chg / b0_chg for e-JSON line. Ignoring.");
     }
     let line = Line::new_from_sym_seq(z, z0, n_phases).expect("error creating line");
     let elem = netw.add_element(line.into_element(id, nd_ids_0.clone(), nd_ids_1.clone())).expect("error adding line");
+    elem.borrow_mut().set_is_in_service(convert_in_service(in_service));
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_line_variant_2(
+    netw: &mut Network, ejson_phase_map: &HashMap<String, Phase>,
+    id: &str, cons: &ejt::TwoConnections, in_service: &Option<ejt::InService>,
+    z_matrix: &ejt::ComplexMatrix, y_shunt_matrix: &Option<ejt::ComplexMatrix>, length: f64
+) -> Result<(), String> {
+    let phs: Vec<Vec<Phase>> = cons.0.iter().map(|con| convert_phases(&con.phs, ejson_phase_map)).collect();
+    let n = phs[0].len();
+    if phs[1].len() != n || phs[1].iter().zip(&phs[0]).any(|(a, b)| (*a == Phase::N) != (*b == Phase::N)) {
+        return Err(format!("Line {id}: connections must have matching phases (including any neutral)"));
+    }
+    if z_matrix.len() != n || z_matrix.iter().any(|row| row.len() != n) {
+        return Err(format!("Line {id}: z_matrix must be {n} x {n}"));
+    }
+    if y_shunt_matrix.is_some() {
+        warn!("Unimplemented y_shunt_matrix for e-JSON line. Ignoring.");
+    }
+    let z = Mat::<c64>::from_fn(n, n, |r, c| length * convert_complex(&z_matrix[r][c], Z_FACTOR));
+    let y = z.try_inverse().ok_or_else(|| format!("Line {id}: z_matrix is singular"))?;
+    // Explicit neutrals are dropped from the line's nodes (see get_nd_ids), i.e. taken to be at ground potential, so we
+    // keep only the non-neutral rows and columns of y: this is equivalent to Kron reducing z.
+    let keep: Vec<usize> = (0..n).filter(|&i| phs[0][i] != Phase::N).collect();
+    let y = &y;
+    let y_const: CooMat<c64> = keep.iter().enumerate()
+        .flat_map(|(r, &kr)| keep.iter().enumerate().map(move |(c, &kc)| ((r, c), y[(kr, kc)])))
+        .collect();
+
+    let nd_ids = get_nd_ids(&cons.0, ejson_phase_map);
+    let line = Line::new(keep.len(), y_const);
+    let elem = netw.add_element(line.into_element(id, nd_ids[0].clone(), nd_ids[1].clone()))?;
     elem.borrow_mut().set_is_in_service(convert_in_service(in_service));
     Ok(())
 }
@@ -425,19 +466,23 @@ fn handle_connector(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_load(
     netw: &mut Network, ejson_phase_map: &HashMap<String, Phase>,
     id: &str, cons: &ejt::OneConnection,
-    wiring: &ejt::Wiring, in_service: &Option<ejt::InService>, s: &Option<Vec<ejt::ComplexNumber>>
+    wiring: &ejt::Wiring, in_service: &Option<ejt::InService>,
+    y: &[ejt::ComplexNumber], i: &[ejt::ComplexNumber], s: &[ejt::ComplexNumber],
 ) -> Result<(), String> {
     let mut nd_ids = get_nd_ids(&cons.0, ejson_phase_map)[0].clone();
-    let s: Option<Vec<c64>> = s.clone().map(|v| v.iter().map(|c| convert_complex(c, S_FACTOR)).collect());
+    // Empty (absent) components are None.
+    let convert = |v: &[ejt::ComplexNumber], factor| (!v.is_empty()).then(|| convert_complexes(v.iter(), factor));
+    let (y, i, s) = (convert(y, Y_FACTOR), convert(i, I_FACTOR), convert(s, S_FACTOR));
     let spec = match *wiring {
-        ejt::Wiring::Delta => {Load::new_delta(nd_ids.len(), None, None, s)},
+        ejt::Wiring::Delta => {Load::new_delta(nd_ids.len(), y, i, s)},
         ejt::Wiring::Wye => {
             let n_terms = nd_ids.len();
             nd_ids.push(nd_id!("G", Phase::N));
-            Load::new_wye(n_terms, None, None, s, true)
+            Load::new_wye(n_terms, y, i, s, true)
         },
     };
     let elem = netw.add_element(spec.into_element(id, nd_ids)).unwrap();
