@@ -246,3 +246,34 @@ def test_methods_cannot_be_assigned():
         bus.vs = [1.0]
     bus.set_vs([1.0])
     assert bus.vs() == [1.0]
+
+
+def test_line_with_charging():
+    import pytest
+
+    netw, nodes_1, nodes_2 = _two_bus_network()
+    gnd = nodes_1[3]
+    line = netw.add_element(gr.Line.new_from_sym_seq_with_charging(
+        "line", nodes_1[:3], nodes_2[:3], 0.1 + 0.3j, 0.3 + 0.9j, gnd, 0.01, 0.005, 3))
+    assert line.n_terms == 7 and line.n_branches == 9
+
+    # The charging current raises the voltage at the open end (the Ferranti effect).
+    gr.solve_network(netw, "nodal_rect")
+    assert all(abs(v) > 230.0 + 0.1 for v in netw.bus("b2").vs()[:3])
+
+    # The general constructor, given the same branch admittance matrix (including the shunt branches), is equivalent.
+    vs = netw.bus("b2").vs()
+    netw2, nodes_1, nodes_2 = _two_bus_network()
+    line2 = netw2.add_element(gr.Line("line", nodes_1[:3], nodes_2[:3], line.y_const(), gnd))
+    assert line2.n_terms == 7 and line2.n_branches == 9
+    gr.solve_network(netw2, "nodal_rect")
+    assert all(abs(v - v2) < 1e-9 for v, v2 in zip(vs, netw2.bus("b2").vs()))
+
+    y_series = [((i, i), 1.0 + 0j) for i in range(3)]
+    assert gr.Line("l", nodes_1[:3], nodes_2[:3], y_series).n_terms == 6
+    with pytest.raises(ValueError):
+        gr.Line("l", nodes_1[:3], nodes_2[:3], line.y_const())  # Shunt branches, but no ground.
+    with pytest.raises(ValueError):
+        gr.Line("l", nodes_1[:3], nodes_2[:3], y_series + [((9, 9), 0.01j)], gnd)
+    with pytest.raises(ValueError):
+        gr.Line("l", nodes_1[:3], nodes_2[:2], y_series)
