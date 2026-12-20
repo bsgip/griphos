@@ -360,18 +360,21 @@ class Grounding(Element):
 @typing.final
 class Line(Element):
     r"""
-    A line element, with given phase admittance matrix.
+    A line element, with given branch admittance matrix, optionally including shunt branches (pi model).
     
     Args:
         uid: the element ID
         node_ids_0: list of NodeId containing (bus_id, phase) for terminals at the start of the line.
         node_ids_1: list of NodeId containing (bus_id, phase) for terminals at the end of the line.
-        live_y_const: Branch admittance matrix, as `((i, j) value)` tuples, e.g. 3x3 matrix for 3 phase line.
+        live_y_const: Branch admittance matrix, as `((i, j) value)` tuples. For an n phase line without a shunt,
+            this is n x n, for the series branches. With a shunt, it is 3n x 3n, for the series branches, then the
+            shunt branches from each phase at the start of the line to ground, then those at the end.
+        node_id_ground: Optional NodeId for the ground terminal; giving it means that the line has a shunt.
     
     Returns:
         A new `Line` object.
     """
-    def __new__(cls, uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], live_y_const: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]]) -> Line: ...
+    def __new__(cls, uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], live_y_const: typing.Sequence[tuple[tuple[builtins.int, builtins.int], builtins.complex]], node_id_ground: typing.Optional[NodeId] = None) -> Line: ...
     @staticmethod
     def new_from_sym_seq(uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], z_plus: builtins.complex, z_0: builtins.complex, n_phases: builtins.int) -> Line:
         r"""
@@ -383,6 +386,25 @@ class Line(Element):
             node_ids_1: List of NodeId containing (bus_id, phase) for terminals at the end of the line.
             z_plus: the positive (also negative) sequence impedance.
             z_0: the zero sequence impedance.
+        
+        Returns:
+            A new `Line` object.
+        """
+    @staticmethod
+    def new_from_sym_seq_with_charging(uid: builtins.str, node_ids_0: typing.Sequence[NodeId], node_ids_1: typing.Sequence[NodeId], z_plus: builtins.complex, z_0: builtins.complex, node_id_ground: NodeId, b_chg: builtins.float, b0_chg: builtins.float, n_phases: builtins.int) -> Line:
+        r"""
+        A line element, with given z0 and z+ (z- is assumed to equal z+), and total charging susceptances b_chg
+        (positive sequence) and b0_chg (zero sequence), half of which is at each end.
+        
+        Args:
+            uid: The element ID
+            node_ids_0: List of NodeId containing (bus_id, phase) for terminals at the start of the line.
+            node_ids_1: List of NodeId containing (bus_id, phase) for terminals at the end of the line.
+            z_plus: the positive (also negative) sequence impedance.
+            z_0: the zero sequence impedance.
+            node_id_ground: NodeId for the ground terminal, which the charging susceptance is connected to.
+            b_chg: the total positive sequence charging susceptance.
+            b0_chg: the total zero sequence charging susceptance.
         
         Returns:
             A new `Line` object.

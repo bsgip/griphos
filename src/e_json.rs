@@ -315,11 +315,17 @@ fn handle_line_variant_0(
     let n_phases = nd_ids_0.len();
     let z = length * convert_complex(z, Z_FACTOR);
     let z0= length * convert_complex(z0, Z_FACTOR);
-    if b_chg.is_some() || b0_chg.is_some() {
-        warn!("Unimplemented b_chg / b0_chg for e-JSON line. Ignoring.");
-    }
-    let line = Line::new_from_sym_seq(z, z0, n_phases).expect("error creating line");
-    let elem = netw.add_element(line.into_element(id, nd_ids_0.clone(), nd_ids_1.clone())).expect("error adding line");
+    // b0_chg defaults to b_chg.
+    let b = length * Y_FACTOR * b_chg.unwrap_or(0.0);
+    let b0 = length * Y_FACTOR * b0_chg.or(*b_chg).unwrap_or(0.0);
+    let (nd_ids_0, nd_ids_1) = (nd_ids_0.clone(), nd_ids_1.clone());
+    let elem = if b == 0.0 && b0 == 0.0 {
+        let line = Line::new_from_sym_seq(z, z0, n_phases).expect("error creating line");
+        netw.add_element(line.into_element(id, nd_ids_0, nd_ids_1))
+    } else {
+        let line = Line::new_from_sym_seq_with_charging(z, z0, b, b0, n_phases).expect("error creating line");
+        netw.add_element(line.into_element_with_ground(id, nd_ids_0, nd_ids_1, nd_id!("G", Phase::N)))
+    }.expect("error adding line");
     elem.borrow_mut().set_is_in_service(convert_in_service(in_service));
     Ok(())
 }
@@ -335,25 +341,35 @@ fn handle_line_variant_2(
     if phs[1].len() != n || phs[1].iter().zip(&phs[0]).any(|(a, b)| (*a == Phase::N) != (*b == Phase::N)) {
         return Err(format!("Line {id}: connections must have matching phases (including any neutral)"));
     }
-    if z_matrix.len() != n || z_matrix.iter().any(|row| row.len() != n) {
+    let is_n_by_n = |m: &ejt::ComplexMatrix| m.len() == n && m.iter().all(|row| row.len() == n);
+    if !is_n_by_n(z_matrix) {
         return Err(format!("Line {id}: z_matrix must be {n} x {n}"));
     }
-    if y_shunt_matrix.is_some() {
-        warn!("Unimplemented y_shunt_matrix for e-JSON line. Ignoring.");
+    if y_shunt_matrix.as_ref().is_some_and(|m| !is_n_by_n(m)) {
+        return Err(format!("Line {id}: y_shunt_matrix must be {n} x {n}"));
     }
     let z = Mat::<c64>::from_fn(n, n, |r, c| length * convert_complex(&z_matrix[r][c], Z_FACTOR));
     let y = z.try_inverse().ok_or_else(|| format!("Line {id}: z_matrix is singular"))?;
     // Explicit neutrals are dropped from the line's nodes (see get_nd_ids), i.e. taken to be at ground potential, so we
-    // keep only the non-neutral rows and columns of y: this is equivalent to Kron reducing z.
+    // keep only the non-neutral rows and columns of y (this is equivalent to Kron reducing z) and of y_shunt.
     let keep: Vec<usize> = (0..n).filter(|&i| phs[0][i] != Phase::N).collect();
-    let y = &y;
-    let y_const: CooMat<c64> = keep.iter().enumerate()
-        .flat_map(|(r, &kr)| keep.iter().enumerate().map(move |(c, &kc)| ((r, c), y[(kr, kc)])))
-        .collect();
+    let keep_entries = |f: &dyn Fn(usize, usize) -> c64| -> CooMat<c64> {
+        keep.iter().enumerate()
+            .flat_map(|(r, &kr)| keep.iter().enumerate().map(move |(c, &kc)| ((r, c), f(kr, kc))))
+            .collect()
+    };
+    let y_const = keep_entries(&|r, c| y[(r, c)]);
+    let y_shunt = y_shunt_matrix.as_ref()
+        .map(|m| keep_entries(&|r, c| length * convert_complex(&m[r][c], Y_FACTOR)));
 
     let nd_ids = get_nd_ids(&cons.0, ejson_phase_map);
-    let line = Line::new(keep.len(), y_const);
-    let elem = netw.add_element(line.into_element(id, nd_ids[0].clone(), nd_ids[1].clone()))?;
+    let (nd_ids_0, nd_ids_1) = (nd_ids[0].clone(), nd_ids[1].clone());
+    let elem = if let Some(y_shunt) = y_shunt {
+        let line = Line::new(keep.len(), true, y_branch_with_shunt(&y_const, &y_shunt, keep.len()));
+        netw.add_element(line.into_element_with_ground(id, nd_ids_0, nd_ids_1, nd_id!("G", Phase::N)))?
+    } else {
+        netw.add_element(Line::new(keep.len(), false, y_const).into_element(id, nd_ids_0, nd_ids_1))?
+    };
     elem.borrow_mut().set_is_in_service(convert_in_service(in_service));
     Ok(())
 }
