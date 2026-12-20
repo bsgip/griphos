@@ -966,10 +966,13 @@ pub enum Transformer {
         user_data: ::std::option::Option<UserData>,
         v_winding_base: TwoPositiveNumberArray,
         vector_group: ::std::string::String,
+        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         z0_p: ::std::option::Option<ComplexNumber>,
+        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         z0_s: ::std::option::Option<ComplexNumber>,
+        #[doc = "Series (leakage) impedance of each primary winding, in Ohms, as seen across the winding at its own voltage, i.e. not referred to the secondary; for a delta winding, this is phase to phase. It doesn't change with the tap position. The total series impedance referred to the primary is z_p + |r|^2 z_s, where r is the primary to secondary turns ratio (nom_turns_ratio, adjusted for the tap position). The impedance can be split between z_p and z_s in any way: at least one of them is required, and a missing one is zero"]
         z_p: ComplexNumber,
     },
     Variant1 {
@@ -1008,10 +1011,13 @@ pub enum Transformer {
         user_data: ::std::option::Option<UserData>,
         v_winding_base: TwoPositiveNumberArray,
         vector_group: ::std::string::String,
+        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         z0_p: ::std::option::Option<ComplexNumber>,
+        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         z0_s: ::std::option::Option<ComplexNumber>,
+        #[doc = "Series (leakage) impedance of each secondary winding, in Ohms, as seen across the winding at its own voltage, i.e. not referred to the primary; for a delta winding, this is phase to phase. It doesn't change with the tap position. The total series impedance referred to the secondary is z_s + z_p / |r|^2, where r is the primary to secondary turns ratio (nom_turns_ratio, adjusted for the tap position). The impedance can be split between z_p and z_s in any way: at least one of them is required, and a missing one is zero"]
         z_s: ComplexNumber,
     },
 }

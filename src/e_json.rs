@@ -205,10 +205,10 @@ fn convert_to_network(schema: Root, ejson_phase_map: &HashMap<String, Phase>) ->
                 )?;
             },
             Component::Transformer(transformer @ ejt::Transformer::Variant0 {..}) => {
-                handle_transformer(&mut netw, ejson_phase_map, transformer).unwrap();
+                handle_transformer(&mut netw, ejson_phase_map, transformer)?;
             },
             Component::Transformer(transformer @ ejt::Transformer::Variant1 {..}) => {
-                handle_transformer(&mut netw, ejson_phase_map, transformer).unwrap();
+                handle_transformer(&mut netw, ejson_phase_map, transformer)?;
             },
             Component::Connector(ejt::Connector{
                 cons, i_max, id, in_service, switch_state,
@@ -413,15 +413,19 @@ fn handle_transformer(
     let n_winding_pairs = n_winding_pairs.as_ref().expect("Currenly n_winding_pairs is required").0 as usize;
 
     // typify messes up z_p and z_s, so we're using a KLUDGE involving user_data.
-    let z_p: Option<c64> = ejson_complex(user_data.get("z_p").unwrap());
-    let z_s: Option<c64> = ejson_complex(user_data.get("z_s").unwrap());
-    assert!(
-        (z_p.is_none() || z_p.iter().all(|x| *x == c!(0.0, 0.0)))
-        && z_s.is_some(), "Currently require z_s and not z_p in Transformer components");
-    let z_s = z_s.unwrap();
+    // At least one of z_p and z_s is required; a missing one is zero.
+    let [z_p, z_s] = ["z_p", "z_s"].map(|k| ejson_complex(user_data.get(k).unwrap()).map(|z| Z_FACTOR * z));
+    if z_p.is_none() && z_s.is_none() {
+        return Err(format!("Transformer {id}: at least one of z_p and z_s is required"));
+    }
+    let (z_p, z_s) = (z_p.unwrap_or(C_ZERO), z_s.unwrap_or(C_ZERO));
+    if z_p == C_ZERO && z_s == C_ZERO {
+        return Err(format!("Transformer {id}: z_p and z_s can't both be zero"));
+    }
 
-    assert!(z0_p.is_none(), "Currently can't handle z0_p in Transformer components");
-    let y_shunt = match z0_s {Some(c) => 1.0 / convert_complex(c, Y_FACTOR), None => c!(0.0, 0.0)};
+    if z0_p.is_some() || z0_s.is_some() {
+        warn!("Unimplemented z0_p / z0_s for e-JSON transformer {id}. Ignoring.");
+    }
 
     let turns_ratio: c64 = convert_complex(nom_turns_ratio, 1.0);
     let turns: Vec<c64> = vec![C_ONE, 1.0 / turns_ratio];
@@ -455,7 +459,7 @@ fn handle_transformer(
             n_winding_pairs,
             turns,
             tx_taps,
-            vec![C_ZERO, z_s],
+            vec![z_p, z_s],
             vector_group
         )?.into_element(id, nd_ids)
     ).unwrap();
@@ -523,5 +527,49 @@ mod tests {
         // For example:
         // assert_eq!(network.nodes.len(), 5);
         // assert_eq!(network.name, "TestNetwork");
+    }
+
+    // The transformer impedance can be on either side, or split between them: z_s alone is equivalent to z_p alone if
+    // z_p = r^2 z_s, where r is the turns ratio.
+    #[test]
+    fn test_transformer_z_p_z_s() {
+        let base: serde_json::Value =
+            serde_json::from_reader(File::open("test_data/netw-txdyn11.json").unwrap()).unwrap();
+        let (z, r): (c64, f64) = (c!(0.01, 0.04), 45.91);
+        let parse = |z_p: Option<c64>, z_s: Option<c64>| {
+            let mut json = base.clone();
+            for comp in json["components"].as_array_mut().unwrap() {
+                if comp["type"] == "Transformer" {
+                    let obj = comp.as_object_mut().unwrap();
+                    assert!(obj["nom_turns_ratio"] == serde_json::json!([r, 0]));
+                    for (k, v) in [("z_p", z_p), ("z_s", z_s)] {
+                        match v {
+                            Some(v) => obj.insert(k.to_string(), serde_json::json!([v.re, v.im])),
+                            None => obj.remove(k),
+                        };
+                    }
+                }
+            }
+            parse_ejson(json.to_string().as_bytes(), &ejson_phase_map_abcng())
+        };
+        let solve = |z_p: Option<c64>, z_s: Option<c64>| -> Vec<c64> {
+            let mut netw = parse(z_p, z_s).unwrap();
+            let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+            assert!(result.statuses.iter().all(|s| s.status.flags.contains(crate::SolverStatusFlags::SUCCESS)));
+            let mut buses: Vec<_> = netw.buses().map(|b| (b.borrow().uid().to_string(), b.borrow().vs().collect()))
+                .collect::<Vec<(String, Vec<c64>)>>();
+            buses.sort_by(|a, b| a.0.cmp(&b.0));
+            buses.into_iter().flat_map(|(_, vs)| vs).collect()
+        };
+        let vs_s = solve(None, Some(z));
+        let max_diff = |vs: Vec<c64>| vs.iter().zip(&vs_s).map(|(a, b)| (a - b).norm()).fold(0.0, f64::max);
+        assert!(max_diff(solve(Some(C_ZERO), Some(z))) < 1e-12);
+        assert!(max_diff(solve(Some(r * r * z), None)) < 1e-9);
+        assert!(max_diff(solve(Some(0.5 * r * r * z), Some(0.5 * z))) < 1e-9);
+        // The impedance makes a difference.
+        assert!(max_diff(solve(None, Some(0.1 * z))) > 1e-4);
+
+        assert!(parse(None, None).is_err());
+        assert!(parse(Some(C_ZERO), Some(C_ZERO)).is_err());
     }
 }
