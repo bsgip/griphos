@@ -448,7 +448,6 @@ pub trait ElementSpec: Any + std::fmt::Debug + Send + Sync + TypeStrOf + TypeStr
     /// The element's [`grounding()`](ElementBorrowed::grounding) gives the value currently in effect.
     fn live_grounding(&self) -> Vec<usize> {vec![]}
 
-    // TODO: actually use this!
     /// Generic element validation code.
     fn validate(&self) -> Result<(), String> {
         let n_terms = self.n_terms();
@@ -474,10 +473,14 @@ pub trait ElementSpec: Any + std::fmt::Debug + Send + Sync + TypeStrOf + TypeStr
         ) -> Result<(), String> {
             for i in iter {
                 if i >= idx_max {
-                    return Err(format!(
-                        "{name} entries must contain {idx_name} indices in the range [0, {}]: {container:?}",
-                        idx_max - 1
-                    ));
+                    return Err(if idx_max == 0 {
+                        format!("{name} must be empty, since there are no {idx_name}s: {container:?}")
+                    } else {
+                        format!(
+                            "{name} entries must contain {idx_name} indices in the range [0, {}]: {container:?}",
+                            idx_max - 1
+                        )
+                    });
                 }
             }
             Ok(())

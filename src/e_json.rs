@@ -220,7 +220,7 @@ fn convert_to_network(schema: Root, ejson_phase_map: &HashMap<String, Phase>) ->
             Component::Load(ejt::Load{
                 cons, i, id, s, type_: _, user_data: _, wiring, in_service, y,
             }) => {
-                handle_load(&mut netw, ejson_phase_map, id, cons, wiring, in_service, y, i, s).unwrap();
+                handle_load(&mut netw, ejson_phase_map, id, cons, wiring, in_service, y, i, s)?;
             },
         };
     }
@@ -494,6 +494,12 @@ fn handle_load(
     y: &[ejt::ComplexNumber], i: &[ejt::ComplexNumber], s: &[ejt::ComplexNumber],
 ) -> Result<(), String> {
     let mut nd_ids = get_nd_ids(&cons.0, ejson_phase_map)[0].clone();
+    if nd_ids.is_empty() {
+        // Only connected to explicit neutrals, which are dropped (see get_nd_ids), i.e. grounded, so it would carry no
+        // current.
+        warn!("e-JSON load {id} is only connected to neutrals, which are treated as grounded. Ignoring.");
+        return Ok(());
+    }
     // Empty (absent) components are None.
     let convert = |v: &[ejt::ComplexNumber], factor| (!v.is_empty()).then(|| convert_complexes(v.iter(), factor));
     let (y, i, s) = (convert(y, Y_FACTOR), convert(i, I_FACTOR), convert(s, S_FACTOR));
@@ -505,7 +511,8 @@ fn handle_load(
             Load::new_wye(n_terms, y, i, s, true)
         },
     };
-    let elem = netw.add_element(spec.into_element(id, nd_ids)).unwrap();
+    spec.validate().map_err(|e| format!("Load {id}: {e}"))?;
+    let elem = netw.add_element(spec.into_element(id, nd_ids))?;
     elem.borrow_mut().set_is_in_service(convert_in_service(in_service));
     Ok(())
 }
@@ -571,5 +578,29 @@ mod tests {
 
         assert!(parse(None, None).is_err());
         assert!(parse(Some(C_ZERO), Some(C_ZERO)).is_err());
+    }
+
+    // A load that's only connected to neutrals is ignored, since they're treated as grounded, and an invalid load is a
+    // parse error rather than a panic.
+    #[test]
+    fn test_load_errors() {
+        let base: serde_json::Value =
+            serde_json::from_reader(File::open("test_data/netw-i1l1s1.json").unwrap()).unwrap();
+        let parse_with_load = |phs: serde_json::Value, y: serde_json::Value| {
+            let mut json = base.clone();
+            json["components"].as_array_mut().unwrap().push(serde_json::json!({
+                "id": "extra_load", "type": "Load", "cons": [{"node": "nd2", "phs": phs}], "wiring": "wye", "y": y,
+            }));
+            parse_ejson(json.to_string().as_bytes(), &ejson_phase_map_abcng())
+        };
+
+        let netw = parse_with_load(serde_json::json!(["N"]), serde_json::json!([[0.0, 1e-3]])).unwrap();
+        assert!(netw.element("extra_load").is_none());
+
+        let netw = parse_with_load(serde_json::json!(["A"]), serde_json::json!([[0.0, 1e-3]])).unwrap();
+        assert!(netw.element("extra_load").is_some());
+
+        let result = parse_with_load(serde_json::json!(["A"]), serde_json::json!([[0.0, 1e-3], [0.0, 1e-3]]));
+        assert!(result.is_err_and(|e| e.to_string().contains("extra_load")));
     }
 }

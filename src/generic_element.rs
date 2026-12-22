@@ -212,5 +212,9 @@ mod tests {
         assert!(ge.set_live_y_const(vec![((0, 1), c64::new(1.0, 0.0))]).is_err());
         assert_eq!(ge.live_s_const(), vec![(0, c64::new(2.0, 0.0))]);
         assert!(ge.live_y_const().is_empty());
+
+        // With no branches, any entries are rejected, rather than panicking when making the error message.
+        let mut ge = GenericElement::new(1, vec![]);
+        assert!(ge.set_live_y_const(vec![((0, 0), c64::new(1.0, 0.0))]).is_err());
     }
 }
