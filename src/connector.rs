@@ -11,9 +11,9 @@ use crate::network::*;
 /// its switch is closed, and splits them apart when open.
 #[derive(Debug, Serialize)]
 pub struct Connector {
-    pub n_terms: usize,
-    pub term_groups: Vec<Vec<usize>>,
-    pub switch_state: SwitchState,
+    n_terms: usize,
+    copper_plate: Vec<Vec<usize>>,
+    switch_state: SwitchState,
 }
 
 crate::impl_type_str_of!(Connector);
@@ -21,12 +21,12 @@ crate::impl_type_str_of!(Connector);
 impl Connector {
     /// Creates a `Connector` with the given terminal count and switch state.
     pub fn new(n_terms: usize, switch_state: SwitchState) -> Connector {
-        Connector {n_terms, term_groups: vec![], switch_state}
+        Connector {n_terms, copper_plate: vec![], switch_state}
     }
 
     /// Wraps this connector as an [`Element`], bound to the given bus node IDs.
     ///
-    /// `node_ids` must have length [`Connector::n_terms`].
+    /// `node_ids` must have length [`ElementSpec::n_terms`].
     ///
     /// # Examples
     ///
@@ -41,7 +41,7 @@ impl Connector {
             "connector {} expects {} bus nodes, input is {:?}", uid, self.n_terms, node_ids
         );
         let phs = node_ids.iter().map(|nd_id| nd_id.p).collect::<IndexSet<_>>();
-        self.term_groups = phs
+        self.copper_plate = phs
             .into_iter()
             .map(
                 |p|
@@ -49,6 +49,16 @@ impl Connector {
             )
             .collect::<Vec<_>>();
         Element::<Self>::new(uid.to_string(), node_ids, self)
+    }
+
+    /// Returns the switch state.
+    pub fn switch_state(&self) -> SwitchState {
+        self.switch_state
+    }
+
+    /// Sets the switch state.
+    pub fn set_switch_state(&mut self, switch_state: SwitchState) {
+        self.switch_state = switch_state;
     }
 }
 
@@ -72,7 +82,7 @@ impl ElementSpec for Connector {
 
     /// All terminals are shorted together when the switch is closed.
     fn live_copper_plate(&self) -> Vec<Vec<usize>> {
-        self.term_groups.clone()
+        self.copper_plate.clone()
     }
 }
 

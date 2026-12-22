@@ -181,6 +181,14 @@ impl Load {
     fn ld_grounding(&self) -> Vec<usize> {
         self.elem.borrow().ld_grounding().to_vec()
     }
+
+    /// Sets whether a terminal is grounded.
+    ///
+    /// Raises:
+    ///     ValueError: If the terminal doesn't exist.
+    fn set_terminal_grounded(&self, terminal: usize, grounded: bool) -> PyResult<()> {
+        self.elem.borrow_mut().set_terminal_grounded(terminal, grounded).map_err(PyValueError::new_err)
+    }
 }
 
 #[cfg(test)]

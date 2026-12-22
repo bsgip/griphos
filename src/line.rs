@@ -11,7 +11,7 @@ use crate::network::*;
 #[derive(Debug, Serialize)]
 pub struct Line {
     /// The number of phases (wires).
-    pub n_phases: usize,
+    n_phases: usize,
     /// Whether the line has shunt branches, and hence a ground terminal.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_shunt: bool,
@@ -104,6 +104,11 @@ impl Line {
 }
 
 impl Line {
+    /// Returns the number of phases (wires).
+    pub fn n_phases(&self) -> usize {
+        self.n_phases
+    }
+
     /// Sets the branch admittance matrix that applies when the line is live, as ((branch_0, branch_1), y) triples.
     ///
     /// Returns an error, leaving the matrix unchanged, if it refers to a branch that doesn't exist.

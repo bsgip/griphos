@@ -12,7 +12,7 @@ use crate::network::*;
 #[derive(Debug, Serialize)]
 pub struct TransformerTaps {
     /// Is the transformer tapped on the primary, secondary (or tertiary if it exists) side?
-    pub side: usize,
+    side: usize,
 
     /// Tap factor.
     ///
@@ -20,10 +20,10 @@ pub struct TransformerTaps {
     pub factor: f64,
 
     /// Minimum allowable tap.
-    pub min_tap: i32,
+    min_tap: i32,
 
     /// Maximum allowable tap.
-    pub max_tap: i32,
+    max_tap: i32,
 
     /// Tap settings for each phase.
     settings: Vec<i32>,
@@ -35,15 +35,44 @@ impl TransformerTaps {
         Self {side, factor, min_tap, max_tap, settings: vec![0; n_phases]}
     }
 
+    /// The tapped side: 0 for primary, 1 for secondary, etc.
+    pub fn side(&self) -> usize {
+        self.side
+    }
+
+    /// The minimum allowable tap setting.
+    pub fn min_tap(&self) -> i32 {
+        self.min_tap
+    }
+
+    /// The maximum allowable tap setting.
+    pub fn max_tap(&self) -> i32 {
+        self.max_tap
+    }
+
     /// Get the tap setting for tap `i`.
     pub fn get(&self, i: usize) -> i32 {
         self.settings[i]
     }
 
+    fn check_setting(&self, setting: i32) -> Result<(), String> {
+        if setting < self.min_tap || setting > self.max_tap {
+            return Err(format!("tap setting {setting} is outside [{}, {}]", self.min_tap, self.max_tap));
+        }
+        Ok(())
+    }
+
     /// Set tap `i`.
-    pub fn set(&mut self, i: usize, setting: i32) {
-        assert!(i < self.settings.len() && setting >= self.min_tap && setting <= self.max_tap);
+    ///
+    /// Returns an error, leaving the settings unchanged, if `i` is out of range or the setting is outside the allowed
+    /// range.
+    pub fn set(&mut self, i: usize, setting: i32) -> Result<(), String> {
+        if i >= self.settings.len() {
+            return Err(format!("tap index {i} is out of range: there are {} taps", self.settings.len()));
+        }
+        self.check_setting(setting)?;
         self.settings[i] = setting;
+        Ok(())
     }
 
     /// Get all tap settings.
@@ -52,11 +81,17 @@ impl TransformerTaps {
     }
 
     /// Set all tap settings.
-    pub fn set_all(&mut self, settings: impl Iterator<Item = i32>) {
-        for (targ, val) in self.settings.iter_mut().zip(settings) {
-            assert!(val >= self.min_tap && val <= self.max_tap);
-            *targ = val;
+    ///
+    /// Returns an error, leaving the settings unchanged, if there isn't exactly one setting per tap, or a setting is
+    /// outside the allowed range.
+    pub fn set_all(&mut self, settings: impl Iterator<Item = i32>) -> Result<(), String> {
+        let settings: Vec<i32> = settings.collect();
+        if settings.len() != self.settings.len() {
+            return Err(format!("expected {} tap settings, got {}", self.settings.len(), settings.len()));
         }
+        settings.iter().try_for_each(|&setting| self.check_setting(setting))?;
+        self.settings = settings;
+        Ok(())
     }
 }
 
@@ -108,24 +143,24 @@ pub struct Transformer {
     /// have an additional tertiary winding. This is distinct from the number of phases of the transformer, e.g. we can
     /// have a three-phase, two-winding transformer. We reserve the term "winding" to mean a *single* winding of wire,
     /// i.e. a particular phase of a side.
-    pub n_sides: usize,
+    n_sides: usize,
 
     /// Number of phases (single phase, three phase, etc.).
-    pub n_phases: usize,
+    n_phases: usize,
 
     /// The nominal number of turns per side, scaled by an arbitrary factor.
     ///
     /// Only the ratios between the sides matter. So for a two winding transformer, we can use [np/ns, 1.0] or
     /// equivalently [1.0, ns/np]. For a three winding transformer, it is easiest to use [1.0, ns/np, nt/np].
-    pub nom_turns: Vec<c64>,
+    nom_turns: Vec<c64>,
 
     /// Specification for optional taps of each winding.
     ///
     /// The ordering is the same as the windings, e.g. [PA, SA, PB, SB, PC, SC].
-    pub taps: Option<TransformerTaps>,
+    taps: Option<TransformerTaps>,
 
     /// Series impedance of each side, assumed to be duplicated across the windings.
-    pub z_series: Vec<c64>,
+    z_series: Vec<c64>,
 
     // -------------------------------------------------------------------------
     // Terminal mapping
@@ -134,7 +169,7 @@ pub struct Transformer {
     /// Number of terminals. These are terminals of the model, regardless of whether the terminal is "brought out", i.e.
     /// exposed to the outside world, in the actual equipment. So for example an internal star point counts as a
     /// terminal. A three phase DD transformer will have 6 terminals while a three phase DYN will have 7.
-    pub n_terms: usize,
+    n_terms: usize,
 
     /// In transformers, the branches are [(start_terminal_idx, end_terminal_idx)] indexed by winding. The
     /// start_terminal_idx can be equated with the "dotted" terminals for each winding.
@@ -210,6 +245,36 @@ impl Transformer {
     /// `NodeIds` are given as a seven element list whose indices correspond to the numbers in the terminal mapping.
     pub fn into_element(self, uid: &str, node_ids: Vec<NodeId>) -> Element<Self> {
         Element::<Self>::new(uid.to_string(), node_ids, self)
+    }
+
+    /// The number of sides (primary/secondary/tertiary...).
+    pub fn n_sides(&self) -> usize {
+        self.n_sides
+    }
+
+    /// The number of phases.
+    pub fn n_phases(&self) -> usize {
+        self.n_phases
+    }
+
+    /// The nominal number of turns per side, scaled by an arbitrary factor (only the ratios matter).
+    pub fn nom_turns(&self) -> &[c64] {
+        &self.nom_turns
+    }
+
+    /// The series impedance of each side.
+    pub fn z_series(&self) -> &[c64] {
+        &self.z_series
+    }
+
+    /// The taps, if any.
+    pub fn taps(&self) -> Option<&TransformerTaps> {
+        self.taps.as_ref()
+    }
+
+    /// The taps, if any, for changing their settings.
+    pub fn taps_mut(&mut self) -> Option<&mut TransformerTaps> {
+        self.taps.as_mut()
     }
 
     /// The number of windings, just `n_sides` x `n_phases`.
@@ -567,6 +632,20 @@ mod tests {
     use crate::source::*;
     use crate::test_utils::*;
     use super::*;
+
+    #[test]
+    fn test_taps_set_checked() {
+        let mut taps = TransformerTaps::new(0, 0.01, -3, 3, 3);
+        taps.set(1, 2).unwrap();
+        // Invalid settings are rejected, leaving the settings unchanged.
+        assert!(taps.set(3, 0).is_err());
+        assert!(taps.set(0, 4).is_err());
+        assert!(taps.set_all([1, 2].into_iter()).is_err());
+        assert!(taps.set_all([1, 2, 5].into_iter()).is_err());
+        assert_eq!(taps.get_all(), &vec![0, 2, 0]);
+        taps.set_all([1, -3, 3].into_iter()).unwrap();
+        assert_eq!(taps.get_all(), &vec![1, -3, 3]);
+    }
 
     #[test]
     fn test_natural_winding_terminals() {

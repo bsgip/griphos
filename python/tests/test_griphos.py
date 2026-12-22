@@ -85,6 +85,14 @@ def test_transformer():
     assert tx.turns(1, 0) == 230+0j
     assert tx.turns(1, 1) == 230+0j
 
+    # Invalid tap settings raise ValueError, leaving the settings unchanged.
+    import pytest
+    for bad in (lambda: taps.set(3, 0), lambda: taps.set(0, 4), lambda: taps.set_all([0, 0]),
+                lambda: taps.set_all([0, 0, 5])):
+        with pytest.raises(ValueError):
+            bad()
+    assert taps.get_all() == [0, 1, 0]
+
 def test_network():
     netw = gr.parse_ejson_file(f"{TEST_DATA_DIR}/netw-i3l3s3.json")
     results = gr.solve_network(netw, "nodal_rect")
@@ -234,6 +242,13 @@ def test_live_and_effective_values():
         elem.is_in_service = False
         assert elem.s_const() == [] and elem.grounding() == [] and elem.branch_wiring() == []
     assert load.ld_s_const() == s and load.ld_grounding() == [3]
+    load.set_terminal_grounded(3, False)
+    assert load.ld_grounding() == []
+    load.set_terminal_grounded(3, True)
+    assert load.ld_grounding() == [3]
+    import pytest
+    with pytest.raises(ValueError):
+        load.set_terminal_grounded(4, True)
     assert ge.live_s_const() == s_sparse
 
 

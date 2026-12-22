@@ -51,13 +51,13 @@ impl Connector {
     /// The state of the connector's switch. When `SwitchState.Open`, the connector doesn't connect its terminals.
     #[getter]
     pub fn switch_state(&self) -> SwitchState {
-        self.elem.borrow().switch_state.into()
+        self.elem.borrow().switch_state().into()
     }
 
     /// Set the state of the connector's switch, e.g. `SwitchState.Open` to open it.
     #[setter]
     pub fn set_switch_state(&self, switch_state: SwitchState) {
-        self.elem.borrow_mut().switch_state = switch_state.into();
+        self.elem.borrow_mut().set_switch_state(switch_state.into());
     }
 }
 

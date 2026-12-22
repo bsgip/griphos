@@ -8,7 +8,7 @@ use crate::network::*;
 #[derive(Debug, Serialize)]
 pub struct Grounding {
     /// The number of terminals to ground.
-    pub n_terms: usize,
+    n_terms: usize,
 }
 
 crate::impl_type_str_of!(Grounding);

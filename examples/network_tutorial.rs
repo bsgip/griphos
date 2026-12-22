@@ -193,7 +193,7 @@ fn main() {
     // We can also downcast elements.
     let tx_elem: Element<Transformer> = netw.element("transformer").unwrap().downcast::<Transformer>().unwrap();
     // This lets us access members that are particular to that type of element.
-    println!("{:?}", tx_elem.borrow().z_series);
+    println!("{:?}", tx_elem.borrow().z_series());
 
     // We can iterate by element type (giving the downcast versions):
     for elem in netw.elements_of_type::<Transformer>() {
