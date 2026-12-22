@@ -187,7 +187,7 @@ mod tests {
 
         // Open: the load's section only touches the supplied section at ground, so its islands (one per phase) are
         // unsupplied, with zero voltages and currents; the supplied islands solve as normal.
-        netw.element("sw").unwrap().downcast::<Connector>().unwrap().borrow_mut().switch_state = SwitchState::Open;
+        netw.element("sw").unwrap().downcast::<Connector>().unwrap().borrow_mut().set_switch_state(SwitchState::Open);
         let SolveNetworkResult {statuses, solvers} = solve_network(&mut netw, "nodal_rect", Some(solvers)).unwrap();
         assert_eq!(count(&statuses, unsupplied), 3);
         assert_eq!(count(&statuses, SolverStatusFlags::SUCCESS), statuses.len() - 3);

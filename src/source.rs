@@ -19,7 +19,7 @@ pub enum SourceControl {
 #[derive(Debug, serde::Serialize)]
 pub struct Source {
     /// Number of terminals on the source.
-    pub n_terms: usize,
+    n_terms: usize,
     /// Branch wiring specified as (term_0, term_1) tuples.
     branch_wiring: Vec<(usize, usize)>,
     /// Source control, slack, PV or PQ.

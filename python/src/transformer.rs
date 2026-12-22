@@ -55,11 +55,11 @@ py_handle_wrapper!(
 
 impl TransformerTaps {
     fn with_taps<R>(&self, f: impl FnOnce(&gr::TransformerTaps) -> R) -> R {
-        f(self.inner.borrow().taps.as_ref().unwrap())
+        f(self.inner.borrow().taps().unwrap())
     }
 
     fn with_taps_mut<R>(&self, f: impl FnOnce(&mut gr::TransformerTaps) -> R) -> R {
-        f(self.inner.borrow_mut().taps.as_mut().unwrap())
+        f(self.inner.borrow_mut().taps_mut().unwrap())
     }
 }
 
@@ -69,7 +69,7 @@ impl TransformerTaps {
     /// The side of the transformer that is tapped: 0 = primary, 1 = secondary, 3 = tertiary etc.
     #[getter]
     fn side(&self) -> usize {
-        self.with_taps(|taps| taps.side)
+        self.with_taps(|taps| taps.side())
     }
 
     /// The factor by which each tap increase increases the winding count of the given winding.
@@ -81,13 +81,13 @@ impl TransformerTaps {
     /// The minimum possible tap setting.
     #[getter]
     fn min_tap(&self) -> i32 {
-        self.with_taps(|taps| taps.min_tap)
+        self.with_taps(|taps| taps.min_tap())
     }
 
     /// The maximum possible tap setting.
     #[getter]
     fn max_tap(&self) -> i32 {
-        self.with_taps(|taps| taps.max_tap)
+        self.with_taps(|taps| taps.max_tap())
     }
 
     /// Get the tap setting for the tap on phase index i.
@@ -105,8 +105,11 @@ impl TransformerTaps {
     /// Args:
     ///     i: The phase index of which to return the tap setting.
     ///     setting: The desired tap setting.
-    pub fn set(&self, i: usize, setting: i32) {
-        self.with_taps_mut(|taps| taps.set(i, setting))
+    ///
+    /// Raises:
+    ///     ValueError: If i is out of range, or the setting is outside [min_tap, max_tap].
+    pub fn set(&self, i: usize, setting: i32) -> PyResult<()> {
+        self.with_taps_mut(|taps| taps.set(i, setting)).map_err(PyValueError::new_err)
     }
 
     /// Get all tap settings.
@@ -121,8 +124,11 @@ impl TransformerTaps {
     ///
     /// Args:
     ///     settings: List of all tap settings.
-    pub fn set_all(&self, settings: Vec<i32>) {
-        self.with_taps_mut(|taps| taps.set_all(settings.iter().cloned()))
+    ///
+    /// Raises:
+    ///     ValueError: If there isn't one setting per tap, or a setting is outside [min_tap, max_tap].
+    pub fn set_all(&self, settings: Vec<i32>) -> PyResult<()> {
+        self.with_taps_mut(|taps| taps.set_all(settings.iter().cloned())).map_err(PyValueError::new_err)
     }
 
     fn __str__(&self) -> String {
@@ -287,13 +293,13 @@ impl Transformer {
     /// i.e. a particular phase of a side.
     #[getter]
     pub fn n_sides(&self) -> usize {
-        self.elem.borrow().n_sides
+        self.elem.borrow().n_sides()
     }
 
     /// Number of phases (single phase, three phase, etc.).
     #[getter]
     pub fn n_phases(&self) -> usize {
-        self.elem.borrow().n_phases
+        self.elem.borrow().n_phases()
     }
 
     /// The number of windings, just `n_sides` x `n_phases`.
@@ -307,18 +313,18 @@ impl Transformer {
     /// Only the ratios between the sides matter. So for a two winding transformer, we can use [np/ns, 1.0] or
     /// equivalently [1.0, ns/np]. For a three winding transformer, it is easiest to use [1.0, ns/np, nt/np].
     pub fn nom_turns(&self) -> Vec<c64> {
-        self.elem.borrow().nom_turns.clone()
+        self.elem.borrow().nom_turns().to_vec()
     }
 
     /// Series impedance, one complex number per side, which is the impedance of each winding on that side.
     pub fn z_series(&self) -> Vec<c64> {
-        self.elem.borrow().z_series.clone()
+        self.elem.borrow().z_series().to_vec()
     }
 
     /// Optional TransformerTaps (if the transformer is tapped).
     #[getter]
     pub fn taps(&self) -> Option<TransformerTaps> {
-        self.elem.borrow().taps.is_some().then(|| TransformerTaps::from(self.elem.clone()))
+        self.elem.borrow().taps().is_some().then(|| TransformerTaps::from(self.elem.clone()))
     }
 
     /// The scaled number of turns for side `i_side` and phase index `i_phase`.
@@ -396,7 +402,7 @@ mod tests {
         let taps = tx.taps().unwrap();
         assert!(tx.taps().unwrap().get_all() == vec![0, 0, 0]);
         dbg!(&taps.side());
-        taps.set(1, -2);
+        taps.set(1, -2).unwrap();
         assert!(tx.taps().unwrap().get_all() == vec![0, -2, 0]);
     }
 }

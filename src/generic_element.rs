@@ -9,7 +9,7 @@ use crate::network::{NodeId, Element, ElementSpec};
 #[derive(Debug, Default)]
 pub struct GenericElement {
     /// Number of terminals.
-    pub n_terms: usize,
+    n_terms: usize,
     /// Branch wiring, as a vector of `(term_0, term_1)` tuples.
     branch_wiring: Vec<(usize, usize)>,
     /// Constant admittance component, as branch admittance matrix elements.

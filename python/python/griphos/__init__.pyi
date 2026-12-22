@@ -471,6 +471,13 @@ class Load(Element):
         r"""
         The grounded terminal indices.
         """
+    def set_terminal_grounded(self, terminal: builtins.int, grounded: builtins.bool) -> None:
+        r"""
+        Sets whether a terminal is grounded.
+        
+        Raises:
+            ValueError: If the terminal doesn't exist.
+        """
 
 @typing.final
 class Network:
@@ -984,6 +991,9 @@ class TransformerTaps:
         Args:
             i: The phase index of which to return the tap setting.
             setting: The desired tap setting.
+        
+        Raises:
+            ValueError: If i is out of range, or the setting is outside [min_tap, max_tap].
         """
     def get_all(self) -> builtins.list[builtins.int]:
         r"""
@@ -998,6 +1008,9 @@ class TransformerTaps:
         
         Args:
             settings: List of all tap settings.
+        
+        Raises:
+            ValueError: If there isn't one setting per tap, or a setting is outside [min_tap, max_tap].
         """
     def __str__(self) -> builtins.str: ...
 

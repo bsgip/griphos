@@ -30,7 +30,7 @@ impl Line {
     fn from_gr_line(
         uid: &str, gr_line: gr::Line, node_ids_0: Vec<NodeId>, node_ids_1: Vec<NodeId>, node_id_ground: Option<NodeId>
     ) -> Result<Self, String> {
-        let n = gr_line.n_phases;
+        let n = gr_line.n_phases();
         if node_ids_0.len() != n || node_ids_1.len() != n {
             return Err(format!("A {n} phase line needs {n} node IDs at each end"));
         }

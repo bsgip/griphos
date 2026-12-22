@@ -90,8 +90,22 @@ impl Load {
         &self.ld_grounding
     }
 
-    pub fn ld_grounding_mut(&mut self) -> &mut [usize] {
-        &mut self.ld_grounding
+    /// Sets whether a terminal is grounded, when the load is live.
+    ///
+    /// Returns an error, leaving the grounding unchanged, if the terminal doesn't exist.
+    pub fn set_terminal_grounded(&mut self, terminal: usize, grounded: bool) -> Result<(), String> {
+        if terminal >= self.n_terms {
+            return Err(format!("terminal {terminal} is out of range: the load has {} terminals", self.n_terms));
+        }
+        if grounded {
+            if !self.ld_grounding.contains(&terminal) {
+                self.ld_grounding.push(terminal);
+                self.ld_grounding.sort();
+            }
+        } else {
+            self.ld_grounding.retain(|&t| t != terminal);
+        }
+        Ok(())
     }
 }
 
@@ -122,5 +136,24 @@ impl ElementSpec for Load {
 
     fn live_grounding(&self) -> Vec<usize> {
         self.ld_grounding.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_set_terminal_grounded() {
+        let mut ld = Load::new_wye(3, None, None, Some(vec![c64::new(1.0, 0.0); 3]), true);
+        assert_eq!(ld.ld_grounding(), [3]);
+        ld.set_terminal_grounded(3, false).unwrap();
+        assert!(ld.ld_grounding().is_empty());
+        ld.set_terminal_grounded(3, true).unwrap();
+        ld.set_terminal_grounded(3, true).unwrap();
+        assert_eq!(ld.ld_grounding(), [3]);
+        // A terminal that doesn't exist is rejected, leaving the grounding unchanged.
+        assert!(ld.set_terminal_grounded(4, true).is_err());
+        assert_eq!(ld.ld_grounding(), [3]);
     }
 }
