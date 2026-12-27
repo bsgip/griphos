@@ -397,10 +397,10 @@ impl ::std::convert::TryFrom<::std::string::String> for InfeederType {
 #[serde(untagged)]
 pub enum Line {
     Variant0 {
-        #[doc = "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
+        #[doc = "Total zero sequence shunt (charging) susceptance to ground (G), in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         b0_chg: ::std::option::Option<f64>,
-        #[doc = "Total positive sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line"]
+        #[doc = "Total positive sequence shunt (charging) susceptance to ground (G), in S per length unit; half of it is at each end of the line"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         b_chg: ::std::option::Option<f64>,
         cons: TwoConnections,
@@ -431,7 +431,7 @@ pub enum Line {
         type_: LineVariant1Type,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         user_data: ::std::option::Option<UserData>,
-        #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line"]
+        #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit, referenced to ground (G): conductor k's shunt current is the sum over j of y_kj V_j, with voltages relative to ground. Half of it is at each end of the line"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         y_shunt_matrix: ::std::option::Option<ComplexMatrix>,
         #[doc = "Series impedance matrix, in Ohms per length unit"]
@@ -441,7 +441,7 @@ pub enum Line {
 #[doc = "Line impedance as matrices per length unit, using a pi model, with one row and column per conductor, in the order of the conductors in the line's connections. This form can describe any conductors, e.g. a neutral wire, or an earth wire"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct LineImpedanceMatrix {
-    #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line"]
+    #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit, referenced to ground (G): conductor k's shunt current is the sum over j of y_kj V_j, with voltages relative to ground. Half of it is at each end of the line"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub y_shunt_matrix: ::std::option::Option<ComplexMatrix>,
     #[doc = "Series impedance matrix, in Ohms per length unit"]
@@ -450,10 +450,10 @@ pub struct LineImpedanceMatrix {
 #[doc = "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive. This symmetric form describes the phase conductors only: any neutral and earth return are folded into the zero sequence values (z0 and b0_chg). Only the matrix form can describe other conductors, such as a neutral wire"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct LineImpedanceZZ0 {
-    #[doc = "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
+    #[doc = "Total zero sequence shunt (charging) susceptance to ground (G), in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub b0_chg: ::std::option::Option<f64>,
-    #[doc = "Total positive sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line"]
+    #[doc = "Total positive sequence shunt (charging) susceptance to ground (G), in S per length unit; half of it is at each end of the line"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub b_chg: ::std::option::Option<f64>,
     pub z: ComplexNumber,

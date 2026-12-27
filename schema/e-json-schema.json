@@ -422,12 +422,12 @@
                 },
                 "b_chg": {
                     "title": "Charging Susceptance",
-                    "description": "Total positive sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line",
+                    "description": "Total positive sequence shunt (charging) susceptance to ground (G), in S per length unit; half of it is at each end of the line",
                     "type": "number"
                 },
                 "b0_chg": {
                     "title": "Zero Sequence Charging Susceptance",
-                    "description": "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg",
+                    "description": "Total zero sequence shunt (charging) susceptance to ground (G), in S per length unit; half of it is at each end of the line. Defaults to b_chg",
                     "type": "number"
                 }
             },
@@ -445,7 +445,7 @@
                 },
                 "y_shunt_matrix": {
                     "title": "Shunt Admittance Matrix",
-                    "description": "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line",
+                    "description": "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit, referenced to ground (G): conductor k's shunt current is the sum over j of y_kj V_j, with voltages relative to ground. Half of it is at each end of the line",
                     "$ref": "#/$defs/complex_matrix"
                 }
             },
