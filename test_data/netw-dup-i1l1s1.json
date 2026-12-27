@@ -1,4 +1,5 @@
 {
+    "ejson_version": "2.0.0",
     "voltage_type": "lg",
     "components": [
         {
@@ -6,20 +7,20 @@
             "type": "Infeeder",
             "cons": [{
                 "node": "nd1a",
-                "phs": ["A"]
+                "phs": ["A", "G"]
             }],
             "v_setpoint": 1000.0
         },
         {
             "id": "nd1a",
             "type": "Node",
-            "phs": ["A"],
+            "phs": ["A", "G"],
             "v_base": 1000.0
         },
         {
             "id": "nd2a",
             "type": "Node",
-            "phs": ["A"],
+            "phs": ["A", "G"],
             "v_base": 1000.0
         },
         {
@@ -42,7 +43,7 @@
             "type": "Load",
             "cons": [{
                 "node": "nd2a",
-                "phs": ["A"]
+                "phs": ["A", "G"]
             }],
             "in_service": true,
             "wiring": "wye",
@@ -54,20 +55,20 @@
             "type": "Infeeder",
             "cons": [{
                 "node": "nd1b",
-                "phs": ["A"]
+                "phs": ["A", "G"]
             }],
             "v_setpoint": 1000.0
         },
         {
             "id": "nd1b",
             "type": "Node",
-            "phs": ["A"],
+            "phs": ["A", "G"],
             "v_base": 1000.0
         },
         {
             "id": "nd2b",
             "type": "Node",
-            "phs": ["A"],
+            "phs": ["A", "G"],
             "v_base": 1000.0
         },
         {
@@ -90,7 +91,7 @@
             "type": "Load",
             "cons": [{
                 "node": "nd2b",
-                "phs": ["A"]
+                "phs": ["A", "G"]
             }],
             "in_service": true,
             "wiring": "wye",

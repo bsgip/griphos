@@ -1,4 +1,5 @@
 {
+    "ejson_version": "2.0.0",
     "voltage_type": "lg",
     "components": [
         {
@@ -6,20 +7,20 @@
             "type": "Infeeder",
             "cons": [{
                 "node": "nd1",
-                "phs": ["A"]
+                "phs": ["A", "G"]
             }],
             "v_setpoint": 230.0
         },
         {
             "id": "nd1",
             "type": "Node",
-            "phs": ["A"],
+            "phs": ["A", "G"],
             "v_base": 230.0
         },
         {
             "id": "nd2",
             "type": "Node",
-            "phs": ["A"],
+            "phs": ["A", "G"],
             "v_base": 230.0
         },
         {
@@ -42,7 +43,7 @@
             "type": "Load",
             "cons": [{
                 "node": "nd2",
-                "phs": ["A"]
+                "phs": ["A", "G"]
             }],
             "in_service": true,
             "wiring": "wye",

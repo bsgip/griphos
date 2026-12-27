@@ -2,7 +2,7 @@ use std::hint::black_box;
 use std::path::PathBuf;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use glob::glob;
-use griphos::{ejson_phase_map_abcng, parse_ejson_file, solve_network, SolveNetworkResult, SolverStatusFlags, SolverPlugin};
+use griphos::{parse_ejson_file, solve_network, SolveNetworkResult, SolverStatusFlags, SolverPlugin};
 
 
 fn all_test_networks() -> Vec<PathBuf> {
@@ -45,7 +45,7 @@ fn bench_combinations(c: &mut Criterion, reuse: bool) {
 
         for &solver_name in &solvers {
             // Untimed, once: parse + first solve.
-            let mut netw = parse_ejson_file(filename, &ejson_phase_map_abcng()).unwrap();
+            let mut netw = parse_ejson_file(filename).unwrap();
             let mut result = Some(solve_network(&mut netw, solver_name, None).unwrap());
 
             let mut attempts: u64 = 0;

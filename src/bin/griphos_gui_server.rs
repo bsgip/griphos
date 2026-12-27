@@ -212,7 +212,7 @@ impl GuiServer {
         match params.get("action").map_or("", |s| s.as_str()) {
             "load_network" => {
                 self.solvers = None;
-                self.netw = parse_ejson(body.as_bytes(), &ejson_phase_map_abcng())
+                self.netw = parse_ejson(body.as_bytes())
                     .inspect_err(|err| warn!("Error loading network: {err}"))
                     .ok();
                 (if self.netw.is_some() { 200 } else { 500 }, None)

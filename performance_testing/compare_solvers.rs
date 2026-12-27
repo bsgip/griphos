@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use griphos::{
     configure_logging, NetworkSolvers, SolverPlugin, SolverStatusFlags,
-    ejson_phase_map_abcng, parse_ejson_file, solve_network
+    parse_ejson_file, solve_network
 };
 use regex::Regex;
 
@@ -109,7 +109,7 @@ fn main() {
         let network_filename = network_path.to_str().expect("non-UTF8 path");
 
         for &solver_name in &solvers {
-            let mut netw = parse_ejson_file(network_filename, &ejson_phase_map_abcng())
+            let mut netw = parse_ejson_file(network_filename)
                 .expect("could not parse network {network_filename");
 
             let mut all_ok: bool = true;

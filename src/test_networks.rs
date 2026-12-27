@@ -1,6 +1,5 @@
 //! Functions to generate simple networks for testing.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::foundation::*;
@@ -17,9 +16,8 @@ pub fn test_data_path(filename: &str) -> PathBuf {
 /// Returns a network by parsing the e-JSON file with the given filename.
 ///
 /// The file is assumed to live in the test_data directory.
-pub fn test_netw_ejson(filename: &str, ejson_phase_map: Option<HashMap<String, Phase>>) -> Network {
-    let ejson_phase_map = ejson_phase_map.unwrap_or_else(ejson_phase_map_abcng);
-    parse_ejson_file(test_data_path(filename).to_str().unwrap(), &ejson_phase_map).unwrap()
+pub fn test_netw_ejson(filename: &str) -> Network {
+    parse_ejson_file(test_data_path(filename).to_str().unwrap()).unwrap()
 }
 
 /// Returns a simple test network with a single constant Y connection.

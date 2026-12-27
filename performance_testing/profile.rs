@@ -1,6 +1,6 @@
 use clap::Parser;
 
-use griphos::{ejson_phase_map_abcng, NetworkSolvers, parse_ejson_file, solve_network};
+use griphos::{NetworkSolvers, parse_ejson_file, solve_network};
 
 #[derive(Parser)]
 struct Args {
@@ -18,7 +18,7 @@ fn main() {
     let args = Args::parse();
 
     // Parse once — profiling the parser too would blur the solver-specific hotspots.
-    let mut netw = parse_ejson_file(&args.infile, &ejson_phase_map_abcng())
+    let mut netw = parse_ejson_file(&args.infile)
         .unwrap_or_else(|e| panic!("Error parsing ejson file {}: {}", args.infile, e));
 
     for _ in 0..args.iters_outer {

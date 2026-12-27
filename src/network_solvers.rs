@@ -321,8 +321,8 @@ pub struct SolveNetworkResult {
 /// # Examples
 ///
 /// ```
-/// # use griphos::{parse_ejson_file, ejson_phase_map_abcng, solve_network, SolveNetworkResult};
-/// let mut netw = parse_ejson_file("test_data/netw-i1l1s1.json", &ejson_phase_map_abcng()).unwrap();
+/// # use griphos::{parse_ejson_file, solve_network, SolveNetworkResult};
+/// let mut netw = parse_ejson_file("test_data/netw-i1l1s1.json").unwrap();
 /// let SolveNetworkResult { statuses, solvers } = solve_network(&mut netw, "nodal_rect", None).unwrap();
 /// // Can modify the network here...
 /// let SolveNetworkResult { statuses, solvers } = solve_network(&mut netw, "nodal_rect", Some(solvers)).unwrap(); // Reuse solvers.

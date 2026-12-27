@@ -58,7 +58,7 @@ mod tests {
     }
 
     fn test_solve_netw(filename: &str, solver_key: &str) {
-        let mut netw = test_netw_ejson(filename, None);
+        let mut netw = test_netw_ejson(filename);
         let solve_result = solve_network(&mut netw, solver_key, None);
         assert!(solve_result.is_ok());
         if let Ok(SolveNetworkResult {statuses, solvers: _}) = solve_result {
@@ -84,9 +84,9 @@ mod tests {
 
     #[test]
     fn test_structure_hash() {
-        let netw = test_netw_ejson("netw-i3l3s3.json", None);
+        let netw = test_netw_ejson("netw-i3l3s3.json");
         let hash = netw.structure_hash();
-        assert_eq!(hash, test_netw_ejson("netw-i3l3s3.json", None).structure_hash());
+        assert_eq!(hash, test_netw_ejson("netw-i3l3s3.json").structure_hash());
 
         // Changing values doesn't change the structure.
         let ld = netw.element("ld2").unwrap().downcast::<Load>().unwrap();
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn test_reused_solvers_pick_up_new_values() {
-        let mut netw = test_netw_ejson("netw-i3l3s3.json", None);
+        let mut netw = test_netw_ejson("netw-i3l3s3.json");
         let SolveNetworkResult {solvers, ..} = solve_network(&mut netw, "nodal_rect", None).unwrap();
         let vs_orig = bus_vs(&netw);
 
@@ -129,7 +129,7 @@ mod tests {
             assert!(vs_reused.iter().zip(&vs_orig).any(|(a, b)| (a - b).norm() > 1e-3));
 
             // Should match fresh solvers on an identically modified network.
-            let mut netw_fresh = test_netw_ejson("netw-i3l3s3.json", None);
+            let mut netw_fresh = test_netw_ejson("netw-i3l3s3.json");
             for ld in netw_fresh.elements_of_type::<Load>() {
                 let src = netw.element(ld.borrow().uid()).unwrap().downcast::<Load>().unwrap();
                 ld.borrow_mut().ld_s_const_mut().unwrap().copy_from_slice(src.borrow().ld_s_const().unwrap());
@@ -147,7 +147,7 @@ mod tests {
             solvers.solvers().iter().map(|s| &**s as *const dyn NetworkSolver as *const u8).collect()
         }
 
-        let mut netw = test_netw_ejson("netw-i3l3s3.json", None);
+        let mut netw = test_netw_ejson("netw-i3l3s3.json");
         let SolveNetworkResult {solvers, ..} = solve_network(&mut netw, "nodal_rect", None).unwrap();
         let hash = netw.structure_hash();
         assert_eq!(solvers.structure_hash(), hash);
@@ -206,7 +206,7 @@ mod tests {
     fn test_transformer_single_island() {
         // All the secondary windings of a Dyn11 transformer end at the grounded neutral; the transformer must still be
         // in a single, supplied island, with an energised secondary.
-        let mut netw = test_netw_ejson("netw-txdyn11.json", None);
+        let mut netw = test_netw_ejson("netw-txdyn11.json");
         let mods = NetworkModels::new(&netw);
         assert_eq!(mods.islands.len(), 1);
         let SolveNetworkResult {statuses, ..} = solve_network(&mut netw, "nodal_rect", None).unwrap();

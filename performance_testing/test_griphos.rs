@@ -20,7 +20,7 @@ fn main() {
 
     let solver_name = &args.solver;
 
-    let mut netw = parse_ejson_file(&args.infile, &ejson_phase_map_abcng())
+    let mut netw = parse_ejson_file(&args.infile)
         .expect("Error parsing ejson file {netw_fname}");
     let result = solve_network(&mut netw, solver_name, None).unwrap();
 

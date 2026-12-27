@@ -26,7 +26,7 @@ mod griphos {
         Connector
     };
     #[pymodule_export] use super::e_json::{
-        parse_ejson, ejson_phase_map_abcng, ejson_phase_map_rwbng
+        parse_ejson
     };
     #[pymodule_export] use super::generic_element::{
         GenericElement

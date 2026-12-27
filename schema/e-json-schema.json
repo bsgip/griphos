@@ -1,5 +1,5 @@
 {
-    "$id": "https://bsgip.com/e-json/1.0.2",
+    "$id": "https://bsgip.com/e-json/2.0.0",
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "e-JSON schema",
     "type": "object",
@@ -10,7 +10,7 @@
             "type": "string",
             "description": "Version number in the form a.b.c. Versions start at 1.0; a increments at major breaking changes, b increments at minor breaking changes, and c increments for non-breaking changes",
             "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-            "examples": ["1.0.0"]
+            "examples": ["2.0.0"]
         },
         "id": {
             "title": "Network ID",
@@ -24,7 +24,7 @@
         "voltage_type": {
             "title": "Voltage Type",
             "type": "string",
-            "description": "Voltage type, ll (line to line) or lg (line to ground)",
+            "description": "Voltage type, ll (line to line equivalent) or lg (line to ground), for base and setpoint voltages. \"ll\" is to be precisely interpreted as just the line to ground voltage times sqrt(3).",
             "enum": ["ll", "lg"],
             "examples": ["ll", "lg"]
         },
@@ -111,29 +111,30 @@
             "description": "Non-e-json annotations"
         },
         "phs": {
-            "title": "List of Phases",
+            "title": "Phases",
             "type": "array",
-            "description": "A list of phases",
             "minItems": 1,
             "items": {
-                "type": "string"
-            },
-            "examples": [["A"], ["A", "B", "C"]]
+                "type": "string",
+                "pattern": "^[ABCNG][0-9]*$"
+            }
         },
         "connection": {
             "title": "Connection",
             "type": "object",
-            "description": "A list of connections from element terminals. Each connection gives the node ID and phases to which the element is connected",
+            "description": "A connection from an element's terminals to a node: the node ID, and the node phase to which each terminal is connected, in order. Only phases listed in the node's phs can be used.",
             "properties": {
                 "node": {
                     "type": "string"
                 },
                 "phs": {
-                    "$ref": "#/$defs/phs"
+                    "$ref": "#/$defs/phs",
+                    "description": "A list of phases for an element terminal. Each phase must match one of the phases in the connected node. The same phase can be used for several terminals (e.g. for parallel conductors).",
+                    "examples": [["A"], ["A", "B", "C"], ["B", "A", "C"], ["A", "B", "C", "G"]]
                 }
             },
             "required": ["node", "phs"],
-            "examples": [[{"node": "node_1", "phs": ["A", "C"]}, {"node": "node_2", "phs": ["A", "B", "C"]}]]
+            "examples": [[{"node": "node_1", "phs": ["A", "B", "C"]}, {"node": "node_2", "phs": ["A", "B", "C"]}]]
         },
         "one_connection": {
             "title": "Single Connection",
@@ -155,7 +156,7 @@
             "items": {
                 "$ref": "#/$defs/connection"
             },
-            "examples": [[{"node": "node_1", "phs": ["A", "C"]}, {"node": "node_2", "phs": ["A", "B", "C"]}]]
+            "examples": [[{"node": "node_1", "phs": ["A", "B", "C"]}, {"node": "node_2", "phs": ["A", "B", "C"]}]]
         },
         "two_or_more_connections": {
             "title": "Two or More Connections",
@@ -165,7 +166,7 @@
             "items": {
                 "$ref": "#/$defs/connection"
             },
-            "examples": [[{"node": "node_1", "phs": ["A", "C"]}, {"node": "node_2", "phs": ["A", "B", "C"]}]]
+            "examples": [[{"node": "node_1", "phs": ["A", "B", "C"]}, {"node": "node_2", "phs": ["A", "B", "C"]}]]
         },
         "element_type": {
             "title": "Element Type",
@@ -180,7 +181,7 @@
         "wiring": {
             "title": "Element Wiring",
             "type": "string",
-            "description": "Specification of load or transformer wiring; delta (LL) or wye (LG)",
+            "description": "How a component's terminals (the phases in its connection, in order) are arranged into branches. A branch is a two-terminal path inside the component, e.g. each arm of a wye or delta load; a component's per-branch values have one value per branch. Wye has 2, 3 or 4 terminals, the last being the star point, which must be a neutral (N...) or ground (G...), with branches [1->2], [1->3, 2->3] or [1->4, 2->4, 3->4]; delta has 2 or 3 terminals, with branches [1->2] or [1->2, 2->3, 3->1]",
             "enum": ["delta", "wye"]
         },
         "i_max": {
@@ -192,12 +193,12 @@
             "title": "e-JSON Component",
             "type": "object",
             "properties": {
-                "type": {"enum": ["Node", "Infeeder", "Gen", "Load", "Line", "Connector", "Transformer"]}
+                "type": {"enum": ["Node", "Infeeder", "Generator", "Load", "Line", "Connector", "Transformer"]}
             },
             "allOf": [
                 {"if": {"properties": {"type": {"const": "Node"}}}, "then": {"$ref": "#/$defs/Node"}},
                 {"if": {"properties": {"type": {"const": "Infeeder"}}}, "then": {"$ref": "#/$defs/Infeeder"}},
-                {"if": {"properties": {"type": {"const": "Gen"}}}, "then": {"$ref": "#/$defs/Gen"}},
+                {"if": {"properties": {"type": {"const": "Generator"}}}, "then": {"$ref": "#/$defs/Generator"}},
                 {"if": {"properties": {"type": {"const": "Load"}}}, "then": {"$ref": "#/$defs/Load"}},
                 {"if": {"properties": {"type": {"const": "Line"}}}, "then": {"$ref": "#/$defs/Line"}},
                 {"if": {"properties": {"type": {"const": "Connector"}}}, "then": {"$ref": "#/$defs/Connector"}},
@@ -207,7 +208,7 @@
         "Node": {
             "title": "Node Component",
             "type": "object",
-            "description": "A network node (bus)",
+            "description": "A network node (bus). Its phs lists its conductors, including ground (G...) if anything connected to it is grounded",
             "properties": {
                 "id": {
                     "$ref": "#/$defs/component_id"
@@ -217,7 +218,10 @@
                     "const": "Node"
                 },
                 "phs": {
-                    "$ref": "#/$defs/phs"
+                    "$ref": "#/$defs/phs",
+                    "description": "A list of phases. A phase is one of a node's conductors, labelled by a letter giving its role, optionally followed by a number distinguishing conductors with the same role: A, B and C (e.g. A, A1, A2) are phase conductors, with the nominal angles of phases A, B and C; N (e.g. N, N1) is a neutral; and G (e.g. G, G1) is ground. Ground is a single, ideal ground: every G label at every node is the same, common ground, and a number on a G label is electrically irrelevant and would not normally be used but could in principle carry extra semantic meaning. Each phase can only appear once.",
+                    "examples": [["A"], ["A", "B", "C"], ["A", "B", "C", "G"], ["A1", "B1", "C1", "A2", "B2", "C2", "N"]],
+                    "uniqueItems": true
                 },
                 "user_data": {
                     "$ref": "#/$defs/user_data"
@@ -225,7 +229,7 @@
                 "v": {
                     "$ref": "#/$defs/complex_array",
                     "title": "Node Voltage",
-                    "description": "The current voltage in V for each phase, line to line or line to ground according to global voltage_type"
+                    "description": "The current voltage in V of each phase, relative to ground: one value per entry of phs, including any ground (G...) labels (whose voltage is 0)"
                 },
                 "v_base": {
                     "$ref": "#/$defs/positive_number",
@@ -233,12 +237,12 @@
                     "description": "The base voltage in V for the node, line to line or line to ground according to global voltage_type"
                 },
                 "lat_long": {
-                    "ref": "#/$defs/two_number_array",
+                    "$ref": "#/$defs/two_number_array",
                     "title": "Node Lat/Long",
                     "description": "[latitude, longitude]"
                 },
                 "xy": {
-                    "ref": "#/$defs/two_number_array",
+                    "$ref": "#/$defs/two_number_array",
                     "title": "Node Coordinates",
                     "description": "Coordinates [x, y] e.g. for map datum"
                 }
@@ -249,7 +253,7 @@
         "Infeeder": {
             "title": "Infeeder Component",
             "type": "object",
-            "description": "Network infeeder with constant voltage",
+            "description": "Network infeeder with constant voltage. It's wye connected: its connection lists its 2, 3 or 4 terminals, the last being its star point, which must be a neutral (N...) or ground (G...) (see wiring)",
             "properties": {
                 "id": {
                     "$ref": "#/$defs/component_id"
@@ -270,7 +274,7 @@
                 "v_setpoint": {
                     "title": "Voltage Setpoint",
                     "$ref": "#/$defs/positive_number",
-                    "description": "Voltage magnitude setpoint in V, line to line or line to ground according to global voltage_type"
+                    "description": "Voltage magnitude setpoint in V: line to star point (lg), or line to star point times sqrt(3) (ll), according to global voltage_type"
                 },
                 "i_max": {
                     "$ref": "#/$defs/i_max"
@@ -279,7 +283,7 @@
             "required": ["id", "type", "cons", "v_setpoint"],
             "additionalProperties": false
         },
-        "Gen": {
+        "Generator": {
             "title": "Generator Component",
             "type": "object",
             "description": "A generator, with optional voltage control",
@@ -340,7 +344,7 @@
                 "v_setpoint": {
                     "title": "Voltage Setpoint",
                     "type": "number",
-                    "description": "Voltage magnitude setpoint in V, line to line or line to ground according to global voltage_type"
+                    "description": "Voltage magnitude setpoint in V: line to star point (lg), or line to star point times sqrt(3) (ll), according to global voltage_type (for delta wiring, line to line)"
                 },
                 "is_reference": {
                     "title": "Angle Reference Indicator",
@@ -354,7 +358,7 @@
         "Load": {
             "title": "Load Component",
             "type": "object",
-            "description": "A load",
+            "description": "A load, whose connection's terminals are arranged into branches according to its wiring. A load with a constant admittance (y) can also represent a shunt, e.g. an earthing impedance (wye on [N, G]) or a capacitor bank",
             "properties": {
                 "id": {
                     "$ref": "#/$defs/component_id"
@@ -378,7 +382,7 @@
                 "s": {
                     "title": "Load Nominal or Present Power Consumption",
                     "type": "array",
-                    "description": "Complex power consumption, can represent present or nominal consumption",
+                    "description": "Complex power consumption in W, one value per branch (see wiring), can represent present or nominal consumption",
                     "items": {
                         "$ref": "#/$defs/complex_number"
                     },
@@ -387,7 +391,7 @@
                 "y": {
                     "title": "Load Constant Admittance",
                     "type": "array",
-                    "description": "Constant admittance component of the load in S, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. This is the physical admittance G + jB, so a load consuming real power has G > 0, and a capacitor has B > 0",
+                    "description": "Constant admittance component of the load in S, one value per branch (see wiring). This is the physical admittance G + jB, so a load consuming real power has G > 0, and a capacitor has B > 0",
                     "items": {
                         "$ref": "#/$defs/complex_number"
                     },
@@ -396,7 +400,7 @@
                 "i": {
                     "title": "Load Constant Current",
                     "type": "array",
-                    "description": "Constant current component of the load in A, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. The current has a constant magnitude, and its angle follows the voltage v across it, so that the power drawn is |v| i; thus i = s_nom / |v_nom| for a load drawing s_nom at voltage magnitude |v_nom|",
+                    "description": "Constant current component of the load in A, one value per branch (see wiring). The current has a constant magnitude, and its angle follows the voltage v across the branch, so that the power drawn is |v| i; thus i = s_nom / |v_nom| for a load drawing s_nom at voltage magnitude |v_nom|",
                     "items": {
                         "$ref": "#/$defs/complex_number"
                     },
@@ -408,7 +412,7 @@
         "line_impedance_z_z0": {
             "title": "Line Impedance per Length as Sequence Components",
             "type": "object",
-            "description": "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive",
+            "description": "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive. This symmetric form describes the phase conductors only: any neutral and earth return are folded into the zero sequence values (z0 and b0_chg). Only the matrix form can describe other conductors, such as a neutral wire",
             "properties": {
                 "z": {
                     "$ref": "#/$defs/complex_number"
@@ -429,24 +433,10 @@
             },
             "required": ["z", "z0"]
         },
-        "line_impedance_y_bus": {
-            "title": "Line Impedance per length unit as Bus Admittance Matrix",
-            "type": "object",
-            "description": "[Deprecated] This is ambiguously defined, and will be removed in a future version; use line_impedance_matrix (z_matrix and y_shunt_matrix) instead. Line impedance expressed as a bus/nodal admittance matrix, in Ohms per length unit",
-            "deprecated": true,
-            "properties": {
-                "y_bus": {
-                    "$ref": "#/$defs/complex_matrix",
-                    "description": "[Deprecated] Use z_matrix and y_shunt_matrix instead",
-                    "deprecated": true
-                }
-            },
-            "required": ["y_bus"]
-        },
         "line_impedance_matrix": {
             "title": "Line Impedance per Length as Phase Matrices",
             "type": "object",
-            "description": "Line impedance as phase matrices per length unit, using a pi model. Each matrix is n x n, where n is the number of phases in each of the line's connections, and its rows and columns follow the order of the phases in the connections. A neutral conductor is included if N is among the connections' phases; otherwise the matrices are Kron reduced",
+            "description": "Line impedance as matrices per length unit, using a pi model, with one row and column per conductor, in the order of the conductors in the line's connections. This form can describe any conductors, e.g. a neutral wire, or an earth wire",
             "properties": {
                 "z_matrix": {
                     "title": "Series Impedance Matrix",
@@ -464,7 +454,7 @@
         "Line": {
             "title": "Line Component",
             "type": "object",
-            "description": "A line",
+            "description": "A line. Its two connections have the same number of phases, and its k-th conductor runs between the k-th phases of the two connections. Any phase can be used, e.g. N to N for a neutral wire, N to G for a conductor grounded at one end, or G to G for a conductor grounded at both ends",
             "properties": {
                 "id": {
                     "$ref": "#/$defs/component_id"
@@ -494,9 +484,6 @@
                     "$ref": "#/$defs/line_impedance_z_z0"
                 },
                 {
-                    "$ref": "#/$defs/line_impedance_y_bus"
-                },
-                {
                     "$ref": "#/$defs/line_impedance_matrix"
                 }
             ]
@@ -504,7 +491,7 @@
         "Connector": {
             "title": "Connector Component",
             "type": "object",
-            "description": "An optionally switchable zero impedance connection between terminals",
+            "description": "An optionally switchable zero impedance connection between its connections, which have the same number of phases: the k-th phase of each connection is joined to the k-th phase of each of the others (not phases with the same name). E.g. [{node: b1, phs: [N]}, {node: b1, phs: [G]}] grounds b1's neutral",
             "properties": {
                 "id": {
                     "$ref": "#/$defs/component_id"
@@ -573,7 +560,7 @@
         "Transformer": {
             "title": "Transformer Component",
             "type": "object",
-            "description": "A transformer",
+            "description": "A transformer, with a connection for each side. A delta winding's connection lists its 2 or 3 terminals; a wye winding's lists its 2, 3 or 4 terminals, the last being its star point, which must be a neutral (N...) or ground (G...), whether or not the neutral is brought out (see wiring)",
             "properties": {
                 "id": {
                     "$ref": "#/$defs/component_id"
@@ -590,16 +577,11 @@
                 },
                 "in_service": {"$ref": "#/$defs/in_service"},
                 "vector_group": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Vector group, e.g. Dyn11: the primary and secondary winding types (D, Y or Z) and the clock number. An n after a wye or zigzag winding indicates that its neutral is brought out; it's informational only"
                 },
                 "n_winding_pairs": {
                     "$ref": "#/$defs/positive_number"
-                },
-                "is_grounded_p": {
-                    "type": "boolean"
-                },
-                "is_grounded_s": {
-                    "type": "boolean"
                 },
                 "nom_turns_ratio": {
                     "$ref": "#/$defs/complex_number"
@@ -609,21 +591,11 @@
                 },
                 "z_p": {
                     "$ref": "#/$defs/complex_number",
-                    "description": "Series (leakage) impedance of each primary winding, in Ohms, as seen across the winding at its own voltage, i.e. not referred to the secondary; for a delta winding, this is phase to phase. It doesn't change with the tap position. The total series impedance referred to the primary is z_p + |r|^2 z_s, where r is the primary to secondary turns ratio (nom_turns_ratio, adjusted for the tap position). The impedance can be split between z_p and z_s in any way: at least one of them is required, and a missing one is zero"
+                    "description": "Series (leakage) impedance of each primary winding, in Ohms, at the winding's own terminals (i.e. not referred to the secondary; phase to phase for a delta winding), at the principal (zero) tap. It doesn't change with the tap position: taps only change the turns ratio. The impedance can be split between z_p and z_s in any way (e.g. all in one of them): at least one of them is required, and a missing one is zero"
                 },
                 "z_s": {
                     "$ref": "#/$defs/complex_number",
-                    "description": "Series (leakage) impedance of each secondary winding, in Ohms, as seen across the winding at its own voltage, i.e. not referred to the primary; for a delta winding, this is phase to phase. It doesn't change with the tap position. The total series impedance referred to the secondary is z_s + z_p / |r|^2, where r is the primary to secondary turns ratio (nom_turns_ratio, adjusted for the tap position). The impedance can be split between z_p and z_s in any way: at least one of them is required, and a missing one is zero"
-                },
-                "z0_p": {
-                    "$ref": "#/$defs/complex_number",
-                    "description": "[Deprecated] This has never been defined, and will be removed in a future version",
-                    "deprecated": true
-                },
-                "z0_s": {
-                    "$ref": "#/$defs/complex_number",
-                    "description": "[Deprecated] This has never been defined, and will be removed in a future version",
-                    "deprecated": true
+                    "description": "Series (leakage) impedance of each secondary winding, in Ohms, at the winding's own terminals (i.e. not referred to the primary; phase to phase for a delta winding), at the principal (zero) tap. It doesn't change with the tap position: taps only change the turns ratio. The impedance can be split between z_p and z_s in any way (e.g. all in one of them): at least one of them is required, and a missing one is zero"
                 },
                 "s_max": {
                     "title": "Maximum Apparent Power",

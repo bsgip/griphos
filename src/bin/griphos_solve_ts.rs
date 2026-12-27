@@ -46,7 +46,7 @@ fn main() {
     let args = Args::parse();
 
     let t_start = Instant::now();
-    let mut netw = parse_ejson_file(&args.netw_infile, &ejson_phase_map_abcng())
+    let mut netw = parse_ejson_file(&args.netw_infile)
         .expect("Error parsing ejson file {netw_fname}");
     let rows = read_csv(&args.loads_infile).expect("Error reading loads file");
 

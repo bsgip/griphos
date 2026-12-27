@@ -46,8 +46,6 @@ __all__ = [
     "TransformerTaps",
     "TransformerTapsData",
     "UNSUPPLIED",
-    "ejson_phase_map_abcng",
-    "ejson_phase_map_rwbng",
     "nd_id",
     "parse_ejson",
     "parse_ejson_file",
@@ -1042,22 +1040,12 @@ class SwitchState(enum.Enum):
     Closed = ...
     Open = ...
 
-def ejson_phase_map_abcng() -> builtins.dict[builtins.str, Phase]:
-    r"""
-    Returns an e-JSON to griphos phase mapping, A->A, B->B, C->C, N->N, G->N and lowercase variants.
-    """
-
-def ejson_phase_map_rwbng() -> builtins.dict[builtins.str, Phase]:
-    r"""
-    Returns an e-JSON to griphos phase mapping, R->A, W->B, B->C, N->N, G->N and lowercase variants.
-    """
-
 def nd_id(b: builtins.str, p: Phase) -> NodeId:
     r"""
     Create a bus node id from a bus uid and a phase.
     """
 
-def parse_ejson(file: typing.Any, phase_map: typing.Mapping[builtins.str, Phase]) -> Network:
+def parse_ejson(file: typing.Any) -> Network:
     r"""
     Parse an e-JSON file like object into a Network.
     """

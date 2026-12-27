@@ -1528,17 +1528,17 @@ mod tests {
 
     #[test] fn test_jac_against_rhs_ejson_i1l1s1() {
         configure_logging();
-        test_jac_against_rhs(test_netw_ejson("netw-i1l1s1.json", None));
+        test_jac_against_rhs(test_netw_ejson("netw-i1l1s1.json"));
     }
 
     #[test] fn test_jac_against_rhs_ejson_i2l2s2() {
         configure_logging();
-        test_jac_against_rhs(test_netw_ejson("netw-i2l2s2.json", None));
+        test_jac_against_rhs(test_netw_ejson("netw-i2l2s2.json"));
     }
 
     #[test] fn test_jac_against_rhs_ejson_i3l3s3() {
         configure_logging();
-        test_jac_against_rhs(test_netw_ejson("netw-i3l3s3.json", None));
+        test_jac_against_rhs(test_netw_ejson("netw-i3l3s3.json"));
     }
 
     #[test] fn test_jac_against_rhs_y() {

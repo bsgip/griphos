@@ -91,13 +91,14 @@ impl ::std::str::FromStr for ComponentId {
         Ok(Self(value.to_string()))
     }
 }
-#[doc = "A list of connections from element terminals. Each connection gives the node ID and phases to which the element is connected"]
+#[doc = "A connection from an element's terminals to a node: the node ID, and the node phase to which each terminal is connected, in order. Only phases listed in the node's phs can be used."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct Connection {
     pub node: ::std::string::String,
+    #[doc = "A list of phases for an element terminal. Each phase must match one of the phases in the connected node. The same phase can be used for several terminals (e.g. for parallel conductors)."]
     pub phs: Phs,
 }
-#[doc = "An optionally switchable zero impedance connection between terminals"]
+#[doc = "An optionally switchable zero impedance connection between its connections, which have the same number of phases: the k-th phase of each connection is joined to the k-th phase of each of the others (not phases with the same name). E.g. [{node: b1, phs: [N]}, {node: b1, phs: [G]}] grounds b1's neutral"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct Connector {
     pub cons: TwoOrMoreConnections,
@@ -210,10 +211,10 @@ impl ::std::convert::From<::serde_json::Value> for ElementType {
 }
 #[doc = "A generator, with optional voltage control"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
-pub struct Gen {
+pub struct Generator {
     pub cons: OneConnection,
     #[doc = "Cost, in (cost unit) per Wh"]
-    #[serde(default = "defaults::gen_cost")]
+    #[serde(default = "defaults::generator_cost")]
     pub cost: f64,
     #[doc = "If true, the voltage magnitude is maintained at the setpoint."]
     #[serde(default)]
@@ -225,39 +226,39 @@ pub struct Gen {
     #[serde(default)]
     pub is_reference: bool,
     #[doc = "Maximum real power injection in W, (generation convention)."]
-    #[serde(default = "defaults::gen_p_max")]
+    #[serde(default = "defaults::generator_p_max")]
     pub p_max: f64,
     #[doc = "Minimum real power injection in W, (generation convention). "]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub p_min: ::std::option::Option<f64>,
     #[doc = "Maximum reactive power injection in VA (generation convention)."]
-    #[serde(default = "defaults::gen_q_max")]
+    #[serde(default = "defaults::generator_q_max")]
     pub q_max: f64,
     #[doc = "Minimum reactive power injection in VA (generation convention). "]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub q_min: ::std::option::Option<f64>,
     #[serde(rename = "type")]
-    pub type_: GenType,
+    pub type_: GeneratorType,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub user_data: ::std::option::Option<UserData>,
-    #[doc = "Voltage magnitude setpoint in V, line to line or line to ground according to global voltage_type"]
+    #[doc = "Voltage magnitude setpoint in V: line to star point (lg), or line to star point times sqrt(3) (ll), according to global voltage_type (for delta wiring, line to line)"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub v_setpoint: ::std::option::Option<f64>,
     pub wiring: Wiring,
 }
-#[doc = "`GenType`"]
+#[doc = "`GeneratorType`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum GenType {
+pub enum GeneratorType {
     Generator,
 }
-impl ::std::fmt::Display for GenType {
+impl ::std::fmt::Display for GeneratorType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Generator => f.write_str("Generator"),
         }
     }
 }
-impl ::std::str::FromStr for GenType {
+impl ::std::str::FromStr for GeneratorType {
     type Err = self::error::ConversionError;
     fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
@@ -266,13 +267,13 @@ impl ::std::str::FromStr for GenType {
         }
     }
 }
-impl ::std::convert::TryFrom<&str> for GenType {
+impl ::std::convert::TryFrom<&str> for GeneratorType {
     type Error = self::error::ConversionError;
     fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for GenType {
+impl ::std::convert::TryFrom<::std::string::String> for GeneratorType {
     type Error = self::error::ConversionError;
     fn try_from(value: ::std::string::String) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
@@ -341,7 +342,7 @@ impl ::std::convert::TryFrom<String> for InService {
         value.parse()
     }
 }
-#[doc = "Network infeeder with constant voltage"]
+#[doc = "Network infeeder with constant voltage. It's wye connected: its connection lists its 2, 3 or 4 terminals, the last being its star point, which must be a neutral (N...) or ground (G...) (see wiring)"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Infeeder {
@@ -355,7 +356,7 @@ pub struct Infeeder {
     pub type_: InfeederType,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub user_data: ::std::option::Option<UserData>,
-    #[doc = "Voltage magnitude setpoint in V, line to line or line to ground according to global voltage_type"]
+    #[doc = "Voltage magnitude setpoint in V: line to star point (lg), or line to star point times sqrt(3) (ll), according to global voltage_type"]
     pub v_setpoint: PositiveNumber,
 }
 #[doc = "`InfeederType`"]
@@ -391,7 +392,7 @@ impl ::std::convert::TryFrom<::std::string::String> for InfeederType {
         value.parse()
     }
 }
-#[doc = "A line"]
+#[doc = "A line. Its two connections have the same number of phases, and its k-th conductor runs between the k-th phases of the two connections. Any phase can be used, e.g. N to N for a neutral wire, N to G for a conductor grounded at one end, or G to G for a conductor grounded at both ends"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum Line {
@@ -430,22 +431,6 @@ pub enum Line {
         type_: LineVariant1Type,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         user_data: ::std::option::Option<UserData>,
-        #[doc = "[Deprecated] Use z_matrix and y_shunt_matrix instead"]
-        y_bus: ComplexMatrix,
-    },
-    Variant2 {
-        cons: TwoConnections,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        i_max: ::std::option::Option<IMax>,
-        id: ComponentId,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        in_service: ::std::option::Option<InService>,
-        #[doc = "Line length"]
-        length: f64,
-        #[serde(rename = "type")]
-        type_: LineVariant2Type,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        user_data: ::std::option::Option<UserData>,
         #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line"]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         y_shunt_matrix: ::std::option::Option<ComplexMatrix>,
@@ -453,7 +438,7 @@ pub enum Line {
         z_matrix: ComplexMatrix,
     },
 }
-#[doc = "Line impedance as phase matrices per length unit, using a pi model. Each matrix is n x n, where n is the number of phases in each of the line's connections, and its rows and columns follow the order of the phases in the connections. A neutral conductor is included if N is among the connections' phases; otherwise the matrices are Kron reduced"]
+#[doc = "Line impedance as matrices per length unit, using a pi model, with one row and column per conductor, in the order of the conductors in the line's connections. This form can describe any conductors, e.g. a neutral wire, or an earth wire"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct LineImpedanceMatrix {
     #[doc = "Total shunt admittance matrix G + jB (mainly the line's capacitance), in S per length unit; half of it is at each end of the line"]
@@ -462,13 +447,7 @@ pub struct LineImpedanceMatrix {
     #[doc = "Series impedance matrix, in Ohms per length unit"]
     pub z_matrix: ComplexMatrix,
 }
-#[doc = "[Deprecated] This is ambiguously defined, and will be removed in a future version; use line_impedance_matrix (z_matrix and y_shunt_matrix) instead. Line impedance expressed as a bus/nodal admittance matrix, in Ohms per length unit"]
-#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
-pub struct LineImpedanceYBus {
-    #[doc = "[Deprecated] Use z_matrix and y_shunt_matrix instead"]
-    pub y_bus: ComplexMatrix,
-}
-#[doc = "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive"]
+#[doc = "Line impedance as positive and zero sequence Ohms per length unit, with optional shunt (charging) susceptances using a pi model. Negative sequence is assumed to be same as positive. This symmetric form describes the phase conductors only: any neutral and earth return are folded into the zero sequence values (z0 and b0_chg). Only the matrix form can describe other conductors, such as a neutral wire"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct LineImpedanceZZ0 {
     #[doc = "Total zero sequence shunt (charging) susceptance, in S per length unit; half of it is at each end of the line. Defaults to b_chg"]
@@ -546,50 +525,17 @@ impl ::std::convert::TryFrom<::std::string::String> for LineVariant1Type {
         value.parse()
     }
 }
-#[doc = "`LineVariant2Type`"]
-#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum LineVariant2Type {
-    Line,
-}
-impl ::std::fmt::Display for LineVariant2Type {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match *self {
-            Self::Line => f.write_str("Line"),
-        }
-    }
-}
-impl ::std::str::FromStr for LineVariant2Type {
-    type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
-        match value {
-            "Line" => Ok(Self::Line),
-            _ => Err("invalid value".into()),
-        }
-    }
-}
-impl ::std::convert::TryFrom<&str> for LineVariant2Type {
-    type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
-        value.parse()
-    }
-}
-impl ::std::convert::TryFrom<::std::string::String> for LineVariant2Type {
-    type Error = self::error::ConversionError;
-    fn try_from(value: ::std::string::String) -> ::std::result::Result<Self, self::error::ConversionError> {
-        value.parse()
-    }
-}
-#[doc = "A load"]
+#[doc = "A load, whose connection's terminals are arranged into branches according to its wiring. A load with a constant admittance (y) can also represent a shunt, e.g. an earthing impedance (wye on [N, G]) or a capacitor bank"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 pub struct Load {
     pub cons: OneConnection,
-    #[doc = "Constant current component of the load in A, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. The current has a constant magnitude, and its angle follows the voltage v across it, so that the power drawn is |v| i; thus i = s_nom / |v_nom| for a load drawing s_nom at voltage magnitude |v_nom|"]
+    #[doc = "Constant current component of the load in A, one value per branch (see wiring). The current has a constant magnitude, and its angle follows the voltage v across the branch, so that the power drawn is |v| i; thus i = s_nom / |v_nom| for a load drawing s_nom at voltage magnitude |v_nom|"]
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub i: ::std::vec::Vec<ComplexNumber>,
     pub id: ComponentId,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub in_service: ::std::option::Option<InService>,
-    #[doc = "Complex power consumption, can represent present or nominal consumption"]
+    #[doc = "Complex power consumption in W, one value per branch (see wiring), can represent present or nominal consumption"]
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub s: ::std::vec::Vec<ComplexNumber>,
     #[serde(rename = "type")]
@@ -597,7 +543,7 @@ pub struct Load {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub user_data: ::std::option::Option<UserData>,
     pub wiring: Wiring,
-    #[doc = "Constant admittance component of the load in S, one value per phase like s: phase to ground for wye wiring, phase to phase for delta wiring. This is the physical admittance G + jB, so a load consuming real power has G > 0, and a capacitor has B > 0"]
+    #[doc = "Constant admittance component of the load in S, one value per branch (see wiring). This is the physical admittance G + jB, so a load consuming real power has G > 0, and a capacitor has B > 0"]
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub y: ::std::vec::Vec<ComplexNumber>,
 }
@@ -634,27 +580,76 @@ impl ::std::convert::TryFrom<::std::string::String> for LoadType {
         value.parse()
     }
 }
-#[doc = "A network node (bus)"]
+#[doc = "A network node (bus). Its phs lists its conductors, including ground (G...) if anything connected to it is grounded"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
     pub id: ComponentId,
     #[doc = "[latitude, longitude]"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub lat_long: ::std::option::Option<::serde_json::Value>,
-    pub phs: Phs,
+    pub lat_long: ::std::option::Option<TwoNumberArray>,
+    #[doc = "A list of phases. A phase is one of a node's conductors, labelled by a letter giving its role, optionally followed by a number distinguishing conductors with the same role: A, B and C (e.g. A, A1, A2) are phase conductors, with the nominal angles of phases A, B and C; N (e.g. N, N1) is a neutral; and G (e.g. G, G1) is ground. Ground is a single, ideal ground: every G label at every node is the same, common ground, and a number on a G label is electrically irrelevant and would not normally be used but could in principle carry extra semantic meaning. Each phase can only appear once."]
+    pub phs: ::std::vec::Vec<NodePhsItem>,
     #[serde(rename = "type")]
     pub type_: NodeType,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub user_data: ::std::option::Option<UserData>,
-    #[doc = "The current voltage in V for each phase, line to line or line to ground according to global voltage_type"]
+    #[doc = "The current voltage in V of each phase, relative to ground: one value per entry of phs, including any ground (G...) labels (whose voltage is 0)"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub v: ::std::option::Option<ComplexArray>,
     #[doc = "The base voltage in V for the node, line to line or line to ground according to global voltage_type"]
     pub v_base: PositiveNumber,
     #[doc = "Coordinates [x, y] e.g. for map datum"]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub xy: ::std::option::Option<::serde_json::Value>,
+    pub xy: ::std::option::Option<TwoNumberArray>,
+}
+#[doc = "`NodePhsItem`"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct NodePhsItem(::std::string::String);
+impl ::std::ops::Deref for NodePhsItem {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<NodePhsItem> for ::std::string::String {
+    fn from(value: NodePhsItem) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for NodePhsItem {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        static PATTERN: ::std::sync::LazyLock<::regress::Regex> =
+            ::std::sync::LazyLock::new(|| ::regress::Regex::new("^[ABCNG][0-9]*$").unwrap());
+        if PATTERN.find(value).is_none() {
+            return Err("doesn't match pattern \"^[ABCNG][0-9]*$\"".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for NodePhsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NodePhsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(value: ::std::string::String) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for NodePhsItem {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+    }
 }
 #[doc = "`NodeType`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -709,24 +704,72 @@ impl ::std::convert::From<[Connection; 1usize]> for OneConnection {
         Self(value)
     }
 }
-#[doc = "A list of phases"]
+#[doc = "`Phs`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(transparent)]
-pub struct Phs(pub ::std::vec::Vec<::std::string::String>);
+pub struct Phs(pub ::std::vec::Vec<PhsItem>);
 impl ::std::ops::Deref for Phs {
-    type Target = ::std::vec::Vec<::std::string::String>;
-    fn deref(&self) -> &::std::vec::Vec<::std::string::String> {
+    type Target = ::std::vec::Vec<PhsItem>;
+    fn deref(&self) -> &::std::vec::Vec<PhsItem> {
         &self.0
     }
 }
-impl ::std::convert::From<Phs> for ::std::vec::Vec<::std::string::String> {
+impl ::std::convert::From<Phs> for ::std::vec::Vec<PhsItem> {
     fn from(value: Phs) -> Self {
         value.0
     }
 }
-impl ::std::convert::From<::std::vec::Vec<::std::string::String>> for Phs {
-    fn from(value: ::std::vec::Vec<::std::string::String>) -> Self {
+impl ::std::convert::From<::std::vec::Vec<PhsItem>> for Phs {
+    fn from(value: ::std::vec::Vec<PhsItem>) -> Self {
         Self(value)
+    }
+}
+#[doc = "`PhsItem`"]
+#[derive(:: serde :: Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct PhsItem(::std::string::String);
+impl ::std::ops::Deref for PhsItem {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<PhsItem> for ::std::string::String {
+    fn from(value: PhsItem) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for PhsItem {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        static PATTERN: ::std::sync::LazyLock<::regress::Regex> =
+            ::std::sync::LazyLock::new(|| ::regress::Regex::new("^[ABCNG][0-9]*$").unwrap());
+        if PATTERN.find(value).is_none() {
+            return Err("doesn't match pattern \"^[ABCNG][0-9]*$\"".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<&str> for PhsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for PhsItem {
+    type Error = self::error::ConversionError;
+    fn try_from(value: ::std::string::String) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for PhsItem {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::string::String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e: self::error::ConversionError| <D::Error as ::serde::de::Error>::custom(e.to_string()))
     }
 }
 #[doc = "A positive number"]
@@ -926,7 +969,7 @@ impl ::std::convert::TryFrom<::std::string::String> for TapSide {
         value.parse()
     }
 }
-#[doc = "A transformer"]
+#[doc = "A transformer, with a connection for each side. A delta winding's connection lists its 2 or 3 terminals; a wye winding's lists its 2, 3 or 4 terminals, the last being its star point, which must be a neutral (N...) or ground (G...), whether or not the neutral is brought out (see wiring)"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum Transformer {
@@ -935,10 +978,6 @@ pub enum Transformer {
         id: ComponentId,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         in_service: ::std::option::Option<InService>,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        is_grounded_p: ::std::option::Option<bool>,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        is_grounded_s: ::std::option::Option<bool>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         n_winding_pairs: ::std::option::Option<PositiveNumber>,
         nom_turns_ratio: ComplexNumber,
@@ -965,14 +1004,9 @@ pub enum Transformer {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         user_data: ::std::option::Option<UserData>,
         v_winding_base: TwoPositiveNumberArray,
+        #[doc = "Vector group, e.g. Dyn11: the primary and secondary winding types (D, Y or Z) and the clock number. An n after a wye or zigzag winding indicates that its neutral is brought out; it's informational only"]
         vector_group: ::std::string::String,
-        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        z0_p: ::std::option::Option<ComplexNumber>,
-        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        z0_s: ::std::option::Option<ComplexNumber>,
-        #[doc = "Series (leakage) impedance of each primary winding, in Ohms, as seen across the winding at its own voltage, i.e. not referred to the secondary; for a delta winding, this is phase to phase. It doesn't change with the tap position. The total series impedance referred to the primary is z_p + |r|^2 z_s, where r is the primary to secondary turns ratio (nom_turns_ratio, adjusted for the tap position). The impedance can be split between z_p and z_s in any way: at least one of them is required, and a missing one is zero"]
+        #[doc = "Series (leakage) impedance of each primary winding, in Ohms, at the winding's own terminals (i.e. not referred to the secondary; phase to phase for a delta winding), at the principal (zero) tap. It doesn't change with the tap position: taps only change the turns ratio. The impedance can be split between z_p and z_s in any way (e.g. all in one of them): at least one of them is required, and a missing one is zero"]
         z_p: ComplexNumber,
     },
     Variant1 {
@@ -980,10 +1014,6 @@ pub enum Transformer {
         id: ComponentId,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         in_service: ::std::option::Option<InService>,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        is_grounded_p: ::std::option::Option<bool>,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        is_grounded_s: ::std::option::Option<bool>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         n_winding_pairs: ::std::option::Option<PositiveNumber>,
         nom_turns_ratio: ComplexNumber,
@@ -1010,14 +1040,9 @@ pub enum Transformer {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         user_data: ::std::option::Option<UserData>,
         v_winding_base: TwoPositiveNumberArray,
+        #[doc = "Vector group, e.g. Dyn11: the primary and secondary winding types (D, Y or Z) and the clock number. An n after a wye or zigzag winding indicates that its neutral is brought out; it's informational only"]
         vector_group: ::std::string::String,
-        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        z0_p: ::std::option::Option<ComplexNumber>,
-        #[doc = "[Deprecated] This has never been defined, and will be removed in a future version"]
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        z0_s: ::std::option::Option<ComplexNumber>,
-        #[doc = "Series (leakage) impedance of each secondary winding, in Ohms, as seen across the winding at its own voltage, i.e. not referred to the primary; for a delta winding, this is phase to phase. It doesn't change with the tap position. The total series impedance referred to the secondary is z_s + z_p / |r|^2, where r is the primary to secondary turns ratio (nom_turns_ratio, adjusted for the tap position). The impedance can be split between z_p and z_s in any way: at least one of them is required, and a missing one is zero"]
+        #[doc = "Series (leakage) impedance of each secondary winding, in Ohms, at the winding's own terminals (i.e. not referred to the primary; phase to phase for a delta winding), at the principal (zero) tap. It doesn't change with the tap position: taps only change the turns ratio. The impedance can be split between z_p and z_s in any way (e.g. all in one of them): at least one of them is required, and a missing one is zero"]
         z_s: ComplexNumber,
     },
 }
@@ -1207,7 +1232,7 @@ impl ::std::convert::From<::serde_json::Map<::std::string::String, ::serde_json:
         Self(value)
     }
 }
-#[doc = "Specification of load or transformer wiring; delta (LL) or wye (LG)"]
+#[doc = "How a component's terminals (the phases in its connection, in order) are arranged into branches. A branch is a two-terminal path inside the component, e.g. each arm of a wye or delta load; a component's per-branch values have one value per branch. Wye has 2, 3 or 4 terminals, the last being the star point, which must be a neutral (N...) or ground (G...), with branches [1->2], [1->3, 2->3] or [1->4, 2->4, 3->4]; delta has 2 or 3 terminals, with branches [1->2] or [1->2, 2->3, 3->1]"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Wiring {
     #[serde(rename = "delta")]
@@ -1247,13 +1272,13 @@ impl ::std::convert::TryFrom<::std::string::String> for Wiring {
 }
 #[doc = " Generation of default values for serde."]
 pub mod defaults {
-    pub(super) fn gen_cost() -> f64 {
+    pub(super) fn generator_cost() -> f64 {
         0_f64
     }
-    pub(super) fn gen_p_max() -> f64 {
+    pub(super) fn generator_p_max() -> f64 {
         0_f64
     }
-    pub(super) fn gen_q_max() -> f64 {
+    pub(super) fn generator_q_max() -> f64 {
         0_f64
     }
     pub(super) fn tap_changer_ctrl() -> super::TapChangerCtrl {
