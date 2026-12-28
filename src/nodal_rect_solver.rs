@@ -1254,8 +1254,12 @@ impl NetworkSolver for NodalRectSolver {
         let mut converged: bool = self.ndim() == 0; // It's possible to set up problems with no vars and eqs.
 
         if !converged {
-            let var_names: Vec<String> = self.var_infos.iter().map(|vi| vi.name()).collect();
-            let eqn_names: Vec<String> = self.eqn_kinds.iter().map(|ei| ei.name()).collect();
+            // Only for debug output, and costly to build for large networks.
+            let names = log::log_enabled!(log::Level::Debug).then(|| {
+                let var_names: Vec<String> = self.var_infos.iter().map(|vi| vi.name()).collect();
+                let eqn_names: Vec<String> = self.eqn_kinds.iter().map(|ei| ei.name()).collect();
+                (var_names, eqn_names)
+            });
 
             // We iterate one past the end so we end up with the final status in place.
             for i in 0..=self.params.max_iter {
@@ -1269,7 +1273,9 @@ impl NetworkSolver for NodalRectSolver {
                 self.debug_branch_src_infos();
                 self.debug_vars();
                 self.debug_eqns();
-                debug_csmat(&self.jac_csc, Some("J"), Some(&eqn_names), Some(&var_names));
+                if let Some((var_names, eqn_names)) = &names {
+                    debug_csmat(&self.jac_csc, Some("J"), Some(eqn_names), Some(var_names));
+                }
 
                 let (i_residual, residual) = self.rhs
                     .iter().copied().map(f64::abs).enumerate().max_by(|(_, a), (_, b)| a.total_cmp(b)).unwrap();
