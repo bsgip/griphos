@@ -212,6 +212,56 @@ impl Default for Params {
     }
 }
 
+/// Calls `rhs(ieqn, x)` for each of the `y_const` terms in the KCL residuals, with voltages from `vars`, and
+/// `jac(ieqn, ivar, x)` for each of their Jacobian terms, which don't depend on `vars`.
+fn y_const_terms(
+    nmod: &NetworkModel, node_infos: &[NodeInfo], vars: &[f64], mut rhs: impl FnMut(usize, f64),
+    mut jac: impl FnMut(usize, usize, f64),
+) {
+    for (&c64 {re: gmn, im: bmn}, (m, n)) in nmod.y_const.iter() {
+        let br_m = &nmod.nm_branches[m];
+        let nd_info_im0 = &node_infos[br_m.nd_0_idx];
+        let nd_info_im1 = &node_infos[br_m.nd_1_idx];
+
+        let br_n = &nmod.nm_branches[n];
+        let nd_info_in0 = &node_infos[br_n.nd_0_idx];
+        let nd_info_in1 = &node_infos[br_n.nd_1_idx];
+
+        let v_n_re = nd_info_in0.vr.val(vars) - nd_info_in1.vr.val(vars);
+        let v_n_im = nd_info_in0.vi.val(vars) - nd_info_in1.vi.val(vars);
+
+        for (nd_info_im, sgn_im) in [(&nd_info_im0, 1.0), (&nd_info_im1, -1.0)] {
+            if let &Some(ieqn) = &nd_info_im.ieqn_kcl_re {
+                rhs(ieqn, sgn_im * (gmn * v_n_re - bmn * v_n_im));
+
+                for (nd_info_in, sgn_n) in [(&nd_info_in0, 1.0), (&nd_info_in1, -1.0)] {
+                    let sgn = sgn_im * sgn_n;
+                    if let &Vc::Var {i: ivar} = &nd_info_in.vr {
+                        jac(ieqn, ivar, sgn * gmn);
+                    }
+                    if let &Vc::Var {i: ivar} = &nd_info_in.vi {
+                        jac(ieqn, ivar, -sgn * bmn);
+                    }
+                }
+            }
+
+            if let Some(ieqn) = nd_info_im.ieqn_kcl_im {
+                rhs(ieqn, sgn_im * (gmn * v_n_im + bmn * v_n_re));
+
+                for (nd_info_in, sgn_n) in [(&nd_info_in0, 1.0), (&nd_info_in1, -1.0)] {
+                    let sgn = sgn_im * sgn_n;
+                    if let &Vc::Var {i: ivar} = &nd_info_in.vr {
+                        jac(ieqn, ivar, sgn * bmn);
+                    }
+                    if let &Vc::Var {i: ivar} = &nd_info_in.vi {
+                        jac(ieqn, ivar, sgn * gmn);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Rectangular nodal solver.
 pub struct NodalRectSolver {
     params: Params,
@@ -249,12 +299,19 @@ pub struct NodalRectSolver {
     /// The ordered indices into the CSC storage, for more efficient re-creation of the Jacobian.
     pub jac_csc_idxs: Vec<usize>,
 
+    /// The linear (`y_const`) terms of the Jacobian, aligned with `jac_csc`'s data, which are the first `n_lin_adds`
+    /// terms added to it; and their constant contributions to the residuals. See [`Self::assemble_linear`]. They're
+    /// `None` until assembled, which is done once per solve.
+    jac_lin: Option<Vec<f64>>,
+    rhs_lin: Option<Vec<f64>>,
+    n_lin_adds: usize,
+
     /// The KLU factorisation of the Jacobian, kept between iterations and solves while its sparsity pattern is the
     /// same; created when first needed.
     klu: Option<KluFactors>,
 
     /// True if `nmod`'s values are known to be current, so the next solve needn't update them from the network.
-    values_current: bool,
+    values_are_current: bool,
 
     /// True if the island has a slack. If not, it isn't supplied: it isn't solved, but reported as unsupplied (see
     /// [`SolverStatusFlags::UNSUPPLIED`]), and its voltages and currents are set to zero.
@@ -284,8 +341,11 @@ impl NodalRectSolver {
             rhs: vec![],
             jac_csc: CsMatI::empty(CompressedStorage::CSC, 0),
             jac_csc_idxs: vec![],
+            jac_lin: None,
+            rhs_lin: None,
+            n_lin_adds: 0,
             klu: None,
-            values_current: true,
+            values_are_current: true,
             supplied,
         };
 
@@ -508,6 +568,9 @@ impl NodalRectSolver {
         self.rhs = vec![0.0; ndim];
         self.jac_csc = CsMatI::empty(CompressedStorage::CSC, 0);
         self.jac_csc_idxs.clear();
+        self.jac_lin = None;
+        self.rhs_lin = None;
+        self.n_lin_adds = 0;
         self.klu = None;
 
         assert!(idim == ndim);
@@ -577,6 +640,23 @@ impl NodalRectSolver {
         }
     }
 
+    /// Assembles the linear (`y_const`) terms of the Jacobian, in the existing sparsity pattern, into `jac_lin`, and
+    /// their constant contributions to the KCL residuals (from known voltages) into `rhs_lin`.
+    fn assemble_linear(&mut self) {
+        let mut jac_lin = vec![0.0; self.jac_csc.nnz()];
+        let mut rhs_lin = vec![0.0; self.ndim()];
+        let zeros = vec![0.0; self.vars.len()];
+        let idxs = &self.jac_csc_idxs;
+        let mut pos = 0;
+        y_const_terms(&self.nmod, &self.node_infos, &zeros, |i, x| rhs_lin[i] += x, |_, _, x| {
+            jac_lin[idxs[pos]] += x;
+            pos += 1;
+        });
+        debug_assert_eq!(pos, self.n_lin_adds);
+        self.jac_lin = Some(jac_lin);
+        self.rhs_lin = Some(rhs_lin);
+    }
+
     fn prepare_for_iter(&mut self) {
         debug!("prepare_for_iter");
 
@@ -640,51 +720,31 @@ impl NodalRectSolver {
         let mut jac_target = if self.jac_csc.nnz() == 0 {
             JacTarget::Tri { tri: TriMatI::new((ndim, ndim)), order: vec![] }
         } else {
-            for x in self.jac_csc.data_mut() {
-                *x = 0.0;
-            }
-            JacTarget::Existing { pos: 0 }
+            JacTarget::Existing { pos: self.n_lin_adds }
         };
 
-        // Terms involving y_const in KCL
-        for (&c64 {re: gmn, im: bmn}, (m, n)) in self.nmod.y_const.iter() {
-            let br_m = &self.nmod.nm_branches[m];
-            let nd_info_im0 = &self.node_infos[br_m.nd_0_idx];
-            let nd_info_im1 = &self.node_infos[br_m.nd_1_idx];
-
-            let br_n = &self.nmod.nm_branches[n];
-            let nd_info_in0 = &self.node_infos[br_n.nd_0_idx];
-            let nd_info_in1 = &self.node_infos[br_n.nd_1_idx];
-
-            let v_n_re = nd_info_in0.vr.val(&self.vars) - nd_info_in1.vr.val(&self.vars);
-            let v_n_im = nd_info_in0.vi.val(&self.vars) - nd_info_in1.vi.val(&self.vars);
-
-            for (nd_info_im, sgn_im) in [(&nd_info_im0, 1.0), (&nd_info_im1, -1.0)] {
-                if let &Some(ieqn) = &nd_info_im.ieqn_kcl_re {
-                    self.rhs[ieqn] += sgn_im * (gmn * v_n_re - bmn * v_n_im);
-
-                    for (nd_info_in, sgn_n) in [(&nd_info_in0, 1.0), (&nd_info_in1, -1.0)] {
-                        let sgn = sgn_im * sgn_n;
-                        if let &Vc::Var {i: ivar} = &nd_info_in.vr {
-                            jac_target.add(&mut self.jac_csc, &self.jac_csc_idxs, ieqn, ivar, sgn * gmn);
-                        }
-                        if let &Vc::Var {i: ivar} = &nd_info_in.vi {
-                            jac_target.add(&mut self.jac_csc, &self.jac_csc_idxs, ieqn, ivar, -sgn * bmn);
-                        }
-                    }
-                }
-
-                if let Some(ieqn) = nd_info_im.ieqn_kcl_im {
-                    self.rhs[ieqn] += sgn_im * (gmn * v_n_im + bmn * v_n_re);
-
-                    for (nd_info_in, sgn_n) in [(&nd_info_in0, 1.0), (&nd_info_in1, -1.0)] {
-                        let sgn = sgn_im * sgn_n;
-                        if let &Vc::Var {i: ivar} = &nd_info_in.vr {
-                            jac_target.add(&mut self.jac_csc, &self.jac_csc_idxs, ieqn, ivar, sgn * bmn);
-                        }
-                        if let &Vc::Var {i: ivar} = &nd_info_in.vi {
-                            jac_target.add(&mut self.jac_csc, &self.jac_csc_idxs, ieqn, ivar, sgn * gmn);
-                        }
+        // Terms involving y_const in KCL. These are linear: their Jacobian entries don't depend on the variables, so
+        // after the first iteration, which establishes the Jacobian's sparsity pattern, they're assembled once per
+        // solve (see [`Self::assemble_linear`]), and their residuals are found by multiplying by the variables.
+        if let JacTarget::Tri {tri, order} = &mut jac_target {
+            let rhs = &mut self.rhs;
+            y_const_terms(&self.nmod, &self.node_infos, &self.vars, |i, x| rhs[i] += x, |i, j, x| {
+                tri.add_triplet(i, j, x);
+                order.push((i, j));
+            });
+            self.n_lin_adds = order.len();
+        } else {
+            if self.jac_lin.is_none() || self.rhs_lin.is_none() {
+                self.assemble_linear();
+            }
+            let (jac_lin, rhs_lin) = (self.jac_lin.as_ref().unwrap(), self.rhs_lin.as_ref().unwrap());
+            self.jac_csc.data_mut().copy_from_slice(jac_lin);
+            self.rhs.copy_from_slice(rhs_lin);
+            let (indptr, indices) = (self.jac_csc.indptr(), self.jac_csc.indices());
+            for (j, &x) in self.vars.iter().enumerate() {
+                if x != 0.0 {
+                    for k in indptr.outer_inds_sz(j) {
+                        self.rhs[indices[k] as usize] += jac_lin[k] * x;
                     }
                 }
             }
@@ -1243,11 +1303,13 @@ impl NetworkSolver for NodalRectSolver {
 
         let mut status = SolverStatus::default();
 
-        if !self.values_current {
+        if !self.values_are_current {
             self.nmod.update_values(netw);
             self.update_setpoints();
         }
-        self.values_current = false;
+        self.values_are_current = false;
+        self.jac_lin = None;
+        self.rhs_lin = None;
 
         self.init_vars();
 
