@@ -101,6 +101,10 @@ pub struct NetworkModel {
     /// index in this model, or `None` if the branch isn't in this model. Used by [`Self::update_values`].
     pub elem_br_idxs: Vec<(String, Vec<Option<usize>>)>,
 
+    /// For each bus with nodes in this model: its uid, and for each such node, its phase and the corresponding node
+    /// index in this model. Used by [`Self::propagate_to_network`].
+    pub bus_nd_idxs: Vec<(String, Vec<(Phase, usize)>)>,
+
     // Structure graph: graph nodes are network nodes, graph edges are branches.
     // Labels are master node index, master branch index.
     pub structure_graph: UnGraph<(), ()>,
@@ -127,6 +131,7 @@ impl NetworkModel {
             nd_id_to_nd_idx: HashMap::new(),
             eb_to_br_idx: HashMap::new(),
             elem_br_idxs: vec![],
+            bus_nd_idxs: vec![],
             structure_graph: UnGraph::new_undirected(),
             y_const: CsMat::empty(sprs::CompressedStorage::CSC, 0),
             i_const: CsVec::empty(0),
@@ -145,6 +150,7 @@ impl NetworkModel {
         nmod.make_nodes(netw)?;
         nmod.make_branches(netw)?;
         nmod.elem_br_idxs = make_elem_br_idxs(&nmod.eb_to_br_idx);
+        nmod.bus_nd_idxs = make_bus_nd_idxs(&nmod.nd_id_to_nd_idx);
         nmod.make_structure_graph()?;
 
         nmod.y_const = nmod.elem_sparse_mat(netw, |x| x.y_const())?;
@@ -330,6 +336,7 @@ impl NetworkModel {
             let vmag_const = map_spvec(&self.vmag_const, n_branches, &nm_br_map);
             let vang_const = map_spvec(&self.vang_const, n_branches, &nm_br_map);
             let elem_br_idxs = make_elem_br_idxs(&eb_to_br_idx);
+            let bus_nd_idxs = make_bus_nd_idxs(&nd_id_to_nd_idx);
 
             island_models.push(NetworkModel {
                 nm_nodes: island_nodes,
@@ -337,6 +344,7 @@ impl NetworkModel {
                 nd_id_to_nd_idx,
                 eb_to_br_idx,
                 elem_br_idxs,
+                bus_nd_idxs,
                 y_const,
                 i_const,
                 s_const,
@@ -590,25 +598,41 @@ impl NetworkModel {
 
     /// Sets the bus voltages based on nodes, and the element voltages and currents based on branches.
     pub fn propagate_to_network(&self, netw: &mut Network) {
-        for (nd_id, nd_idx) in self.nd_id_to_nd_idx.iter() {
-            if let Some(nd_v) = self.nm_nodes[*nd_idx].v {
-                netw.bus(&nd_id.b).unwrap().borrow_mut().node_mut(nd_id.p).unwrap().set_v(nd_v);
+        // Each bus and element is looked up and borrowed once.
+        for (uid, nd_idxs) in self.bus_nd_idxs.iter() {
+            let bus = netw.bus(uid).unwrap();
+            let mut bus = bus.borrow_mut();
+            for &(p, nd_idx) in nd_idxs {
+                if let Some(nd_v) = self.nm_nodes[nd_idx].v {
+                    bus.node_mut(p).unwrap().set_v(nd_v);
+                }
             }
         }
 
-        for (br_id, br_idx) in self.eb_to_br_idx.iter() {
-            let br = &self.nm_branches[*br_idx];
-            let elem_shared = netw.element(&br_id.e).unwrap();
-            let mut elem = elem_shared.borrow_mut();
-            let elem_br = &mut elem.branch_mut(br_id.b).expect("could not find branch at {br_id}");
-            if let Some(v) = br.v_01 {
-                elem_br.set_v(v);
-            }
-            if let Some(i) = br.i_01 {
-                elem_br.set_i(i);
+        for (uid, br_idxs) in self.elem_br_idxs.iter() {
+            let elem = netw.element(uid).unwrap();
+            let mut elem = elem.borrow_mut();
+            for (mut elem_br, br_idx) in elem.branches_mut().zip(br_idxs) {
+                let Some(br_idx) = br_idx else { continue };
+                let br = &self.nm_branches[*br_idx];
+                if let Some(v) = br.v_01 {
+                    elem_br.set_v(v);
+                }
+                if let Some(i) = br.i_01 {
+                    elem_br.set_i(i);
+                }
             }
         }
     }
+}
+
+/// Groups a node id to model node map by bus, giving the [`NetworkModel::bus_nd_idxs`] form.
+fn make_bus_nd_idxs(nd_id_to_nd_idx: &HashMap<NodeId, usize>) -> Vec<(String, Vec<(Phase, usize)>)> {
+    let mut by_bus: BTreeMap<&str, Vec<(Phase, usize)>> = BTreeMap::new();
+    for (NodeId {b, p}, &nd_idx) in nd_id_to_nd_idx {
+        by_bus.entry(b).or_default().push((*p, nd_idx));
+    }
+    by_bus.into_iter().map(|(b, nd_idxs)| (b.to_string(), nd_idxs)).collect()
 }
 
 /// Groups an element branch to model branch map by element, giving the [`NetworkModel::elem_br_idxs`] form.

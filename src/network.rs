@@ -1019,7 +1019,7 @@ impl Network {
 
     /// Returns the bus with the given uid.
     pub fn bus(&self, bus_uid: &str) -> Option<Shared<Bus>> {
-        self.buses.get(&bus_uid.to_string()).cloned()
+        self.buses.get(bus_uid).cloned()
     }
 
     /// Returns the bus at the given index.
@@ -1044,7 +1044,7 @@ impl Network {
 
     /// Retrns the element with the given uid.
     pub fn element(&self, elem_uid: &str) -> Option<Element> {
-        self.elements.get(&elem_uid.to_string()).cloned()
+        self.elements.get(elem_uid).cloned()
     }
 
     /// Returns the element with the given index.
