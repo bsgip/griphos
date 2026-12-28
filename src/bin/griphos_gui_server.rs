@@ -43,7 +43,7 @@ fn kind(e: &Element) -> Option<Kind> {
 
 // Neutral (Phase::N) nodes are hidden from clients, and buses with only neutral nodes are omitted.
 fn is_neutral(p: Phase) -> bool {
-    matches!(p, Phase::N)
+    p.kind() == Phase::N
 }
 
 fn shown_nodes(b: &Bus) -> impl Iterator<Item = &Node> {

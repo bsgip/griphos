@@ -80,38 +80,44 @@ impl fmt::Display for SwitchState {
     }
 }
 
-/// Line or bus phase, A, B, C or N.
+/// Line or bus phase: A, B, C or N, or a numbered variant of one of them (e.g. A1 or N2), for additional conductors of
+/// the same kind (e.g. several neutrals) at a bus.
 ///
-/// A, B, C are assumed to form a positive sequence, and N is assumed to be a (possibly grounded) neutral.
+/// A, B, C are assumed to form a positive sequence, and N is assumed to be a (possibly grounded) neutral. A numbered
+/// variant behaves like its unnumbered phase (see [`kind`](Phase::kind)).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum Phase {
-    A,
-    B,
-    C,
-    N,
+    A, B, C, N,
+    A1, B1, C1, N1,
+    A2, B2, C2, N2,
+    A3, B3, C3, N3,
 }
 
 impl Phase {
+    /// Returns the unnumbered phase, A, B, C or N, that this phase is a variant of.
+    pub fn kind(&self) -> Phase {
+        match self {
+            Phase::A | Phase::A1 | Phase::A2 | Phase::A3 => Phase::A,
+            Phase::B | Phase::B1 | Phase::B2 | Phase::B3 => Phase::B,
+            Phase::C | Phase::C1 | Phase::C2 | Phase::C3 => Phase::C,
+            Phase::N | Phase::N1 | Phase::N2 | Phase::N3 => Phase::N,
+        }
+    }
+
     /// Returns the standard phase angle of a phase, assuming ABC form a positive sequence set and A is the reference.
     ///
     /// N is arbitrarily assumed to have a standard phase angle of zero.
     pub fn va_nom(&self) -> f64 {
-        match self {
-            Phase::A => 0.0,
+        match self.kind() {
             Phase::B => 4.0 * std::f64::consts::PI / 3.0,
             Phase::C => 2.0 * std::f64::consts::PI / 3.0,
-            Phase::N => 0.0
+            _ => 0.0,
         }
     }
 
     /// Returns the standard pu voltage of a phase, assuming ABC form a positive sequence set and A is the reference.
     pub fn v_nom_pu(&self) -> c64 {
-        match self {
-            Phase::A => {p!(1.0, 0.0)},
-            Phase::B => {p!(1.0, 4.0 * std::f64::consts::PI / 3.0)},
-            Phase::C => {p!(1.0, 2.0 * std::f64::consts::PI / 3.0)},
-            Phase::N => {c!(0.0, 0.0)},
-        }
+        if self.kind() == Phase::N {c!(0.0, 0.0)} else {p!(1.0, self.va_nom())}
     }
 }
 

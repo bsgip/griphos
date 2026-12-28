@@ -193,11 +193,12 @@ fn is_ground(ph: &str) -> bool {
 
 // Converts an e-JSON phase that isn't ground.
 fn convert_phase(ph: &str) -> Result<Phase, String> {
+    use Phase::*;
     match ph {
-        "A" => Ok(Phase::A),
-        "B" => Ok(Phase::B),
-        "C" => Ok(Phase::C),
-        "N" => Ok(Phase::N),
+        "A" => Ok(A), "B" => Ok(B), "C" => Ok(C), "N" => Ok(N),
+        "A1" => Ok(A1), "B1" => Ok(B1), "C1" => Ok(C1), "N1" => Ok(N1),
+        "A2" => Ok(A2), "B2" => Ok(B2), "C2" => Ok(C2), "N2" => Ok(N2),
+        "A3" => Ok(A3), "B3" => Ok(B3), "C3" => Ok(C3), "N3" => Ok(N3),
         _ => Err(format!("e-JSON phase {ph} isn't supported")),
     }
 }
@@ -589,5 +590,32 @@ mod tests {
         assert!(parse_ejson(netw_json("1.0.0", ["N", "G"]).as_bytes()).is_err());
         // Connectors joining different phases aren't supported.
         assert!(parse_ejson(netw_json("2.0.0", ["A", "G"]).as_bytes()).is_err_and(|e| e.to_string().contains("earth")));
+    }
+
+    // Numbered phases are separate bus nodes: here, b1's neutral runs to b2's N1.
+    #[test]
+    fn test_ejson_numbered_phases() {
+        let netw_json = serde_json::json!({
+            "ejson_version": "2.0.0", "voltage_type": "lg",
+            "components": [
+                {"id": "b1", "type": "Node", "phs": ["A", "N", "G"], "v_base": 230.0},
+                {"id": "b2", "type": "Node", "phs": ["A", "N", "N1"], "v_base": 230.0},
+                {"id": "in", "type": "Infeeder", "cons": [{"node": "b1", "phs": ["A", "N"]}], "v_setpoint": 230.0},
+                {"id": "earth", "type": "Connector",
+                 "cons": [{"node": "b1", "phs": ["N"]}, {"node": "b1", "phs": ["G"]}]},
+                {"id": "ln", "type": "Line", "length": 1.0,
+                 "z_matrix": [[[0.1, 0.1], [0.0, 0.02]], [[0.0, 0.02], [0.1, 0.1]]],
+                 "cons": [{"node": "b1", "phs": ["A", "N"]}, {"node": "b2", "phs": ["A", "N1"]}]},
+                {"id": "ld", "type": "Load", "wiring": "wye", "cons": [{"node": "b2", "phs": ["A", "N1"]}],
+                 "s": [[5000.0, 1000.0]]},
+            ]
+        }).to_string();
+        let mut netw = parse_ejson(netw_json.as_bytes()).unwrap();
+        let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+        assert!(result.statuses.iter().all(|s| s.status.flags.contains(crate::SolverStatusFlags::SUCCESS)));
+        let v = |p: Phase| netw.bus("b2").unwrap().borrow().node(p).unwrap().v();
+        assert!(v(Phase::N1).norm() > 1e-3); // In kV: about 3 V.
+        assert_eq!(Phase::N1.kind(), Phase::N);
+        assert_eq!(Phase::B2.va_nom(), Phase::B.va_nom());
     }
 }
