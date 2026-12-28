@@ -46,7 +46,7 @@ use std::any::Any;
 use std::collections::HashSet;
 use std::fmt;
 use std::fmt::Display;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::marker::PhantomData;
 use std::vec::Vec;
@@ -1091,12 +1091,13 @@ impl Network {
     /// created from, so they can be reused only while it is unchanged. The hash is only meaningful within a single
     /// process.
     pub fn structure_hash(&self) -> u64 {
-        fn hash_idxs<T: Hash>(idxs: impl ExactSizeIterator<Item = T>, h: &mut DefaultHasher) {
+        fn hash_idxs<T: Hash>(idxs: impl ExactSizeIterator<Item = T>, h: &mut impl Hasher) {
             idxs.len().hash(h);
             idxs.for_each(|x| x.hash(h));
         }
 
-        let mut h = DefaultHasher::new();
+        // A fast, good quality, non-cryptographic hasher, with a fixed seed so the hash is deterministic.
+        let mut h = foldhash::quality::FixedState::with_seed(0).build_hasher();
         self.buses.len().hash(&mut h);
         for bus in self.buses.values() {
             let bus = bus.borrow();
