@@ -59,48 +59,91 @@ struct KluNumericFields {
     nzoff:          i32,
 }
 
-/// Solves the linear system mx - b = 0 using KLU.
-pub(crate) fn solve_klu(m: &mut CsMatI<f64, i32>, b: &mut Vec<f64>) -> Result<(), String> {
-    let n: i32 = m.cols() as i32;
+/// A KLU factorisation of a sparse matrix, kept so that matrices with the same sparsity pattern (e.g. a Jacobian at
+/// successive Newton iterations) can be solved without repeating KLU's symbolic analysis (its fill reducing ordering)
+/// or, where possible, its pivot search.
+pub(crate) struct KluFactors {
+    common: KluCommon,
+    symbolic: *mut KluSymbolic,
+    /// Null until the first factorisation.
+    numeric: *mut KluNumeric,
+    /// The reciprocal condition number estimate after the last full factorisation, for checking refactorisations.
+    rcond_factor: f64,
+}
 
-    unsafe {
-        let mut common: KluCommon = std::mem::zeroed();
-        klu_defaults(&mut common);
+// A refactorisation is accepted unless its reciprocal condition number estimate falls below this fraction of the one
+// after the last full factorisation, which suggests that the pivots have become poor.
+const RCOND_REFACTOR_RATIO: f64 = 1e-3;
 
-        let col_ptr = m.indptr().as_slice().unwrap().as_ptr() as *mut i32;
-        let row_idx = m.indices().as_ptr() as *mut i32;
-
-        debug!("KLU analyse");
-        let mut symbolic = klu_analyze(n, col_ptr, row_idx, &mut common);
-        if symbolic.is_null() {
-            return Err(format!("klu_solve: klu_analyze failed with status {}", common.status));
+impl KluFactors {
+    /// Does the symbolic analysis of m's sparsity pattern.
+    pub(crate) fn new(m: &CsMatI<f64, i32>) -> Result<Self, String> {
+        let n = m.cols() as i32;
+        unsafe {
+            let mut common: KluCommon = std::mem::zeroed();
+            klu_defaults(&mut common);
+            debug!("KLU analyse");
+            let symbolic = klu_analyze(n, m.indptr().as_slice().unwrap().as_ptr(), m.indices().as_ptr(), &mut common);
+            if symbolic.is_null() {
+                return Err(format!("klu_analyze failed with status {}", common.status));
+            }
+            Ok(KluFactors {common, symbolic, numeric: std::ptr::null_mut(), rcond_factor: 0.0})
         }
+    }
 
+    /// Factorises m, which must have the same sparsity pattern as the matrix this was created from, and solves
+    /// m x = b, overwriting b with x.
+    ///
+    /// The previous factorisation's pivot order is reused (klu_refactor) unless refactorisation fails or the pivots
+    /// have become poor, in which case m is factorised from scratch (klu_factor).
+    pub(crate) fn solve(&mut self, m: &mut CsMatI<f64, i32>, b: &mut [f64]) -> Result<(), String> {
+        let n = m.cols() as i32;
+        let col_ptr = m.indptr().as_slice().unwrap().as_ptr();
+        let row_idx = m.indices().as_ptr();
         let values = m.data_mut().as_mut_ptr();
-        debug!("KLU factor");
-        let mut numeric = klu_factor(col_ptr, row_idx, values, symbolic, &mut common);
+        unsafe {
+            let refactored = !self.numeric.is_null() && {
+                debug!("KLU refactor");
+                klu_refactor(col_ptr, row_idx, values, self.symbolic, self.numeric, &mut self.common) != 0
+                    && klu_rcond(self.symbolic, self.numeric, &mut self.common) != 0
+                    && self.common.rcond >= RCOND_REFACTOR_RATIO * self.rcond_factor
+            };
+            if !refactored {
+                if !self.numeric.is_null() {
+                    klu_free_numeric(&mut self.numeric, &mut self.common);
+                }
+                debug!("KLU factor");
+                self.numeric = klu_factor(col_ptr, row_idx, values, self.symbolic, &mut self.common);
+                if self.numeric.is_null() {
+                    return Err(format!("klu_factor failed with status {} singular_col {} matrix\n{}",
+                        self.common.status, self.common.singular_col, PrettyPrint(&*m, (None, None))));
+                }
+                klu_rcond(self.symbolic, self.numeric, &mut self.common);
+                self.rcond_factor = self.common.rcond;
+            }
 
-        if numeric.is_null() {
-            klu_free_symbolic(&mut symbolic, &mut common);
-            return Err(format!("klu_solve: klu_factor failed with status {} singular_col {} matrix\n{}",
-                common.status, common.singular_col, PrettyPrint(m, (None, None))));
+            debug!("KLU solve");
+            if klu_solve(self.symbolic, self.numeric, n, 1, b.as_mut_ptr(), &mut self.common) == 0 {
+                return Err(format!("klu_solve failed with status {}", self.common.status));
+            }
+
+            #[cfg(debug_assertions)]
+            if std::env::var("DEBUG_KLU").is_ok() {
+                self.debug_print(col_ptr, values);
+            }
         }
+        Ok(())
+    }
 
-        debug!("KLU solve");
-        let ok = klu_solve(symbolic, numeric, n, 1, b.as_mut_ptr(), &mut common);
-        if ok == 0 {
-            klu_free_symbolic(&mut symbolic, &mut common);
-            klu_free_numeric(&mut numeric, &mut common);
-            return Err(format!("klu_solve: failed with status {}", common.status));
-        }
-
-        #[cfg(debug_assertions)]
-        if std::env::var("DEBUG_KLU").is_ok() {
+    #[cfg(debug_assertions)]
+    unsafe fn debug_print(&mut self, col_ptr: *const i32, values: *mut f64) {
+        let (symbolic, numeric, common) = (self.symbolic, self.numeric, &mut self.common);
+        unsafe {
             let sym_fields = &*(symbolic as *mut KluSymbolicFields);
             let num_fields = &*(numeric as *mut KluNumericFields);
-            klu_flops(symbolic, numeric, &mut common);
-            klu_rcond(symbolic, numeric, &mut common);
-            klu_condest(col_ptr, values, symbolic, numeric, &mut common);
+            klu_flops(symbolic, numeric, common);
+            klu_rcond(symbolic, numeric, common);
+            klu_condest(col_ptr, values, symbolic, numeric, common);
             println!(  "Symbolic:");
             println!(  "    n               = {}", sym_fields.n);
             println!(  "    nblocks         = {}", sym_fields.nblocks);
@@ -123,9 +166,22 @@ pub(crate) fn solve_klu(m: &mut CsMatI<f64, i32>, b: &mut Vec<f64>) -> Result<()
             println!(  "    condest         = {:.2e}", common.condest);
             println!(  "    status          = {}", common.status);
         }
-
-        klu_free_symbolic(&mut symbolic, &mut common);
-        klu_free_numeric(&mut numeric, &mut common);
     }
-    Ok(())
+}
+
+impl Drop for KluFactors {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.numeric.is_null() {
+                klu_free_numeric(&mut self.numeric, &mut self.common);
+            }
+            klu_free_symbolic(&mut self.symbolic, &mut self.common);
+        }
+    }
+}
+
+impl std::fmt::Debug for KluFactors {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KluFactors").field("factorised", &!self.numeric.is_null()).finish()
+    }
 }

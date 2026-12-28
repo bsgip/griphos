@@ -8,7 +8,7 @@ use petgraph::prelude::NodeIndex;
 use petgraph::visit::EdgeRef;
 
 use crate::foundation::*;
-use crate::klu::solve_klu;
+use crate::klu::KluFactors;
 use crate::network::*;
 use crate::network_model::*;
 use crate::network_solvers::debug_csmat;
@@ -249,6 +249,10 @@ pub struct NodalRectSolver {
     /// The ordered indices into the CSC storage, for more efficient re-creation of the Jacobian.
     pub jac_csc_idxs: Vec<usize>,
 
+    /// The KLU factorisation of the Jacobian, kept between iterations and solves while its sparsity pattern is the
+    /// same; created when first needed.
+    klu: Option<KluFactors>,
+
     /// True if `nmod`'s values are known to be current, so the next solve needn't update them from the network.
     values_current: bool,
 
@@ -280,6 +284,7 @@ impl NodalRectSolver {
             rhs: vec![],
             jac_csc: CsMatI::empty(CompressedStorage::CSC, 0),
             jac_csc_idxs: vec![],
+            klu: None,
             values_current: true,
             supplied,
         };
@@ -503,6 +508,7 @@ impl NodalRectSolver {
         self.rhs = vec![0.0; ndim];
         self.jac_csc = CsMatI::empty(CompressedStorage::CSC, 0);
         self.jac_csc_idxs.clear();
+        self.klu = None;
 
         assert!(idim == ndim);
         assert!(self.node_infos.len() == self.nmod.nm_nodes.len());
@@ -1287,7 +1293,11 @@ impl NetworkSolver for NodalRectSolver {
                 } else {
                     info!("solve_klu");
                     let start_ls = Instant::now();
-                    let solve_klu_result = solve_klu(&mut self.jac_csc, &mut self.rhs);
+                    let klu = match self.klu.as_mut() {
+                        Some(klu) => Ok(klu),
+                        None => KluFactors::new(&self.jac_csc).map(|klu| self.klu.insert(klu)),
+                    };
+                    let solve_klu_result = klu.and_then(|klu| klu.solve(&mut self.jac_csc, &mut self.rhs));
                     let end_ls = Instant::now();
                     iter_status.linear_solver_time_s = (end_ls - start_ls).as_secs_f64();
                     if solve_klu_result.is_err() {
