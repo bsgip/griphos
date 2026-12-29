@@ -24,6 +24,9 @@ pub struct NmNode {
     /// Nominal voltage
     pub v_nom: c64,
 
+    /// Base voltage magnitude, from the (first) bus the node belongs to.
+    pub v_base: f64,
+
     /// Is the node grounded?
     pub is_grounded: bool,
 
@@ -36,8 +39,8 @@ pub struct NmNode {
 
 impl NmNode {
     /// Creates a new [`NmNode`].
-    fn new(v_nom: c64, is_grounded: bool) -> NmNode {
-        NmNode {v_nom, is_grounded, node_ids: vec![], v: None}
+    fn new(v_nom: c64, v_base: f64, is_grounded: bool) -> NmNode {
+        NmNode {v_nom, v_base, is_grounded, node_ids: vec![], v: None}
     }
 
     /// Display name for the node.
@@ -421,7 +424,7 @@ impl NetworkModel {
                 let v_nom = v_base * nd_id_0.p.v_nom_pu();
 
                 // Create a shared node for this set of copperplated nodes.
-                nm_nodes.push((nm_nodes.len(), NmNode::new(v_nom, false)));
+                nm_nodes.push((nm_nodes.len(), NmNode::new(v_nom, v_base, false)));
                 let (nd_idx, nm_node) = &mut nm_nodes.last_mut().unwrap();
 
                 for &cc_i in cc.iter() {

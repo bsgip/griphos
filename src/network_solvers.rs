@@ -207,8 +207,9 @@ impl dyn NetworkSolver {
     }
 }
 
-/// A funtion used to autoregister solvers that will be chosen and constructed using a key.
-pub type SolverConstructor = fn(NetworkModel) -> Box<dyn NetworkSolver>;
+/// A funtion used to autoregister solvers that will be chosen and constructed using a key. It's given the solver's
+/// parameters (JSON null for defaults), and returns an error if they're invalid.
+pub type SolverConstructor = fn(NetworkModel, &serde_json::Value) -> Result<Box<dyn NetworkSolver>, String>;
 
 /// Struct that allows solvers to autoregister themselves.
 pub struct SolverPlugin {
@@ -226,31 +227,41 @@ pub fn list_solvers() -> Vec<&'static str> {
     keys
 }
 
-/// Error type for unknown solver error.
+/// Error type for creating solvers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnknownSolver(pub String);
+pub enum SolverError {
+    /// No solver is registered with the given key.
+    UnknownSolver(String),
+    /// The solver's parameters are invalid.
+    InvalidParams(String),
+}
 
-impl fmt::Display for UnknownSolver {
+impl fmt::Display for SolverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown solver: {}", self.0)?;
-        let available = list_solvers();
-        if available.is_empty() {
-            write!(f, " (no solvers registered)")
-        } else {
-            write!(f, " (available: {})", available.join(", "))
+        match self {
+            SolverError::UnknownSolver(key) => {
+                write!(f, "unknown solver: {key}")?;
+                let available = list_solvers();
+                if available.is_empty() {
+                    write!(f, " (no solvers registered)")
+                } else {
+                    write!(f, " (available: {})", available.join(", "))
+                }
+            }
+            SolverError::InvalidParams(msg) => write!(f, "invalid solver parameters: {msg}"),
         }
     }
 }
 
-impl std::error::Error for UnknownSolver {}
+impl std::error::Error for SolverError {}
 
 /// Constructs the correct solver that matches the supplied key.
-pub fn solver_constructor(key: &str) -> Result<SolverConstructor, UnknownSolver> {
+pub fn solver_constructor(key: &str) -> Result<SolverConstructor, SolverError> {
     inventory::iter::<SolverPlugin>
         .into_iter()
         .find(|e| e.key == key)
         .map(|e| e.constructor)
-        .ok_or_else(|| UnknownSolver(key.to_owned()))
+        .ok_or_else(|| SolverError::UnknownSolver(key.to_owned()))
 }
 
 /// The solvers for a network, one per island, as returned by [`solve_network`] for reuse in later calls.
@@ -258,17 +269,23 @@ pub fn solver_constructor(key: &str) -> Result<SolverConstructor, UnknownSolver>
 /// Records the [`Network::structure_hash`] of the network the solvers were created from, so that [`solve_network`] can
 /// tell whether they can be reused.
 pub struct NetworkSolvers {
+    solver_name: String,
+    params: serde_json::Value,
     structure_hash: u64,
     solvers: Vec<Box<dyn NetworkSolver>>,
 }
 
 impl NetworkSolvers {
-    /// Creates new solvers for `netw`, one per island, using the solver with the given key.
-    pub fn new(netw: &Network, solver_name: &str) -> Result<NetworkSolvers, UnknownSolver> {
+    /// Creates new solvers for `netw`, one per island, using the solver with the given key and parameters (JSON null
+    /// for defaults).
+    pub fn new(netw: &Network, solver_name: &str, params: &serde_json::Value) -> Result<NetworkSolvers, SolverError> {
         let ctor = solver_constructor(solver_name)?;
         let structure_hash = netw.structure_hash();
-        let solvers = NetworkModels::new(netw).islands.into_iter().map(ctor).collect();
-        Ok(NetworkSolvers { structure_hash, solvers })
+        let solvers = NetworkModels::new(netw).islands.into_iter()
+            .map(|nmod| ctor(nmod, params))
+            .collect::<Result<_, _>>()
+            .map_err(SolverError::InvalidParams)?;
+        Ok(NetworkSolvers { solver_name: solver_name.to_string(), params: params.clone(), structure_hash, solvers })
     }
 
     /// The [`Network::structure_hash`] of the network the solvers were created from.
@@ -301,7 +318,9 @@ pub struct SolveNetworkResult {
     pub solvers: NetworkSolvers,
 }
 
-/// Solves the network using the given solver (specified as a key).
+/// Solves the network using the given solver (specified as a key), with the given parameters, as JSON, if any. The
+/// parameters depend on the solver: for `nodal_rect`, see [`crate::nodal_rect_solver::Params`], e.g.
+/// `{"method": "nr", "tol": 1e-8}`.
 ///
 /// Accepts as the `solvers` argument optional [`NetworkSolvers`] from a previous call, which, if supplied, will be used
 /// for the new solve call, meaning that we don't need to do the work of creating solvers from scratch. This makes it
@@ -314,31 +333,39 @@ pub struct SolveNetworkResult {
 /// [`SolverStatusFlags::UNSUPPLIED`]), and treats it as de-energised, with zero voltages and currents.
 ///
 /// Between calls, values in the network such as load powers and source setpoints may change, and reused solvers will
-/// pick up the changes. Supplied solvers are only reused if the network's [`Network::structure_hash`] matches the one
-/// they were created from. Otherwise, the structure has changed (e.g. an element was added or taken out of service),
-/// and new solvers are created instead.
+/// pick up the changes. Supplied solvers are only reused if they're for the same solver and parameters, and the
+/// network's [`Network::structure_hash`] matches the one they were created from. Otherwise, e.g. if the structure has
+/// changed (e.g. an element was added or taken out of service), new solvers are created instead.
 ///
 /// # Examples
 ///
 /// ```
 /// # use griphos::{parse_ejson_file, solve_network, SolveNetworkResult};
 /// let mut netw = parse_ejson_file("test_data/netw-i1l1s1.json").unwrap();
-/// let SolveNetworkResult { statuses, solvers } = solve_network(&mut netw, "nodal_rect", None).unwrap();
+/// let SolveNetworkResult { statuses, solvers } = solve_network(&mut netw, "nodal_rect", None, None).unwrap();
 /// // Can modify the network here...
-/// let SolveNetworkResult { statuses, solvers } = solve_network(&mut netw, "nodal_rect", Some(solvers)).unwrap(); // Reuse solvers.
+/// let SolveNetworkResult { statuses, solvers } =
+///     solve_network(&mut netw, "nodal_rect", Some(solvers), None).unwrap(); // Reuse solvers.
+/// // With parameters:
+/// let params = serde_json::json!({"method": "nr"});
+/// let SolveNetworkResult { statuses, solvers } = solve_network(&mut netw, "nodal_rect", None, Some(&params)).unwrap();
 /// ```
 pub fn solve_network(
     netw: &mut Network,
     solver_name: &str,
     solvers: Option<NetworkSolvers>,
-) -> Result<SolveNetworkResult, UnknownSolver> {
+    params: Option<&serde_json::Value>,
+) -> Result<SolveNetworkResult, SolverError> {
+    let params = params.unwrap_or(&serde_json::Value::Null);
     let mut solvers = match solvers {
-        Some(solvers) if solvers.structure_hash == netw.structure_hash() => solvers,
+        Some(solvers)
+            if solvers.solver_name == solver_name && &solvers.params == params
+                && solvers.structure_hash == netw.structure_hash() => solvers,
         solvers => {
             if solvers.is_some() {
-                info!("Network structure changed: creating new solvers.");
+                info!("Solver, parameters or network structure changed: creating new solvers.");
             }
-            NetworkSolvers::new(netw, solver_name)?
+            NetworkSolvers::new(netw, solver_name, params)?
         }
     };
     let mut statuses: Vec<SolverStatus> = vec![];

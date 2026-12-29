@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use log::{debug, info};
+use serde::Deserialize;
 use petgraph::prelude::NodeIndex;
 use petgraph::visit::EdgeRef;
 
@@ -191,7 +192,20 @@ impl EqnKind {
     }
 }
 
-/// Solver parameters.
+/// The solution method: see [`Params::method`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    /// Newton-Raphson: a fresh Jacobian is factorised at every iteration.
+    Nr,
+    /// A chord (simplified Newton) method: see [`Params::method`].
+    Chord,
+}
+
+/// Solver parameters, which can be given as JSON (see [`crate::solve_network`]), e.g. `{"method": "nr", "tol": 1e-8}`.
+/// Omitted parameters take their default values.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Params {
     /// Maximum iterations before giving up.
     pub max_iter: u32,
@@ -199,6 +213,27 @@ pub struct Params {
     pub tol: f64,
     /// Run in debug mode if true.
     pub debug_mode: bool,
+    /// The solution method. With `chord` (the default), the Jacobian's factorisation is kept across iterations and
+    /// solves, and only refactorised, with a fresh Jacobian, when an iteration doesn't reduce the residual by at least
+    /// `chord_ratio`.
+    pub method: Method,
+    /// See `method`.
+    pub chord_ratio: f64,
+    /// As well as the residuals being below `tol`, convergence requires that the last step changed no voltage by more
+    /// than `vtol_chord`, in pu of its bus's base voltage, if it used a kept factorisation (see `method`), or `vtol_nr`
+    /// if it used a fresh Jacobian. The residuals alone don't measure voltage errors consistently: e.g. a residual just
+    /// under `tol` can leave large voltage errors in weakly grounded sections. Steps with a kept factorisation converge
+    /// only linearly, so they need the tighter `vtol_chord`, whereas the error after a Newton step is of the order of
+    /// the square of the step.
+    pub vtol_chord: f64,
+    /// See `vtol_chord`.
+    pub vtol_nr: f64,
+    /// Start each solve from the previous solve's solution, if it succeeded, rather than from nominal voltages.
+    pub warm_start: bool,
+    /// Start cold solves from the no-load solution (without constant current and power components), which accounts
+    /// for e.g. transformer phase shifts, rather than from nominal voltages. It's found at the first cold solve, and
+    /// kept for later ones.
+    pub no_load_start: bool,
 }
 
 impl Default for Params {
@@ -208,6 +243,12 @@ impl Default for Params {
             max_iter: 50,
             tol: 1e-6,
             debug_mode: false,
+            method: Method::Chord,
+            chord_ratio: 0.5,
+            vtol_chord: 1e-8,
+            vtol_nr: 1e-3,
+            warm_start: false,
+            no_load_start: true,
         }
     }
 }
@@ -306,6 +347,17 @@ pub struct NodalRectSolver {
     rhs_lin: Option<Vec<f64>>,
     n_lin_adds: usize,
 
+    /// For each variable, the reciprocal of its bus's base voltage if it's a voltage, and otherwise 0, for measuring
+    /// voltage changes in pu.
+    var_v_base_inv: Vec<f64>,
+
+    /// Whether the last solve succeeded, so its solution can be a warm start.
+    last_solve_succeeded: bool,
+
+    /// The no-load solution, used as the starting point for cold solves if `no_load_start`; `None` until it's been
+    /// tried, and `Some(None)` if finding it failed.
+    no_load_vars: Option<Option<Vec<f64>>>,
+
     /// The KLU factorisation of the Jacobian, kept between iterations and solves while its sparsity pattern is the
     /// same; created when first needed.
     klu: Option<KluFactors>,
@@ -327,9 +379,14 @@ impl NodalRectSolver {
     /// If `nmod` has no slack, it isn't supplied, so the solver isn't set up: solving reports the island as unsupplied,
     /// and propagating sets its voltages and currents to zero.
     pub fn new(nmod: NetworkModel) -> NodalRectSolver {
+        Self::with_params(nmod, Params::default())
+    }
+
+    /// Creates a new solver with the given [`NetworkModel`] and parameters: see [`Self::new`].
+    pub fn with_params(nmod: NetworkModel, params: Params) -> NodalRectSolver {
         let supplied = has_slack(&nmod);
         let mut solver = NodalRectSolver {
-            params: Params::default(),
+            params,
             nmod,
             node_infos: vec![],
             sl_node_src_infos: HashMap::new(),
@@ -344,6 +401,9 @@ impl NodalRectSolver {
             jac_lin: None,
             rhs_lin: None,
             n_lin_adds: 0,
+            var_v_base_inv: vec![],
+            last_solve_succeeded: false,
+            no_load_vars: None,
             klu: None,
             values_are_current: true,
             supplied,
@@ -572,6 +632,15 @@ impl NodalRectSolver {
         self.rhs_lin = None;
         self.n_lin_adds = 0;
         self.klu = None;
+        self.var_v_base_inv = self.var_infos.iter().map(|vi| match vi.kind {
+            VarKind::Vr {nd_idx} | VarKind::Vi {nd_idx} => {
+                let v_base = self.nmod.nm_nodes[nd_idx].v_base;
+                if v_base > 0.0 {1.0 / v_base} else {0.0}
+            },
+            _ => 0.0,
+        }).collect();
+        self.last_solve_succeeded = false;
+        self.no_load_vars = None;
 
         assert!(idim == ndim);
         assert!(self.node_infos.len() == self.nmod.nm_nodes.len());
@@ -580,6 +649,33 @@ impl NodalRectSolver {
         assert!(self.branch_src_infos.len() == n_br_sl + n_br_pv);
         assert!(self.var_infos.len() == ndim);
         assert!(self.eqn_kinds.len() == ndim);
+    }
+
+    /// Finds the no-load solution, without the constant current and power components, by Newton's method from nominal
+    /// voltages, returning `None` if that fails.
+    fn find_no_load_vars(&mut self) -> Option<Vec<f64>> {
+        let (i_const, s_const) = (self.nmod.i_const.clone(), self.nmod.s_const.clone());
+        self.nmod.i_const.map_inplace(|_| C_ZERO);
+        self.nmod.s_const.map_inplace(|_| C_ZERO);
+        self.init_vars();
+        let mut converged = false;
+        for _ in 0..self.params.max_iter {
+            self.prepare_for_iter(true);
+            if self.rhs.iter().all(|x| x.abs() < self.params.tol) {
+                converged = true;
+                break;
+            }
+            let klu = match self.klu.as_mut() {
+                Some(klu) => Ok(klu),
+                None => KluFactors::new(&self.jac_csc).map(|klu| self.klu.insert(klu)),
+            };
+            if klu.and_then(|klu| klu.solve(&mut self.jac_csc, &mut self.rhs)).is_err() {
+                break;
+            }
+            self.update_vars_after_solve();
+        }
+        (self.nmod.i_const, self.nmod.s_const) = (i_const, s_const);
+        converged.then(|| self.vars.clone())
     }
 
     fn init_vars(&mut self) {
@@ -657,7 +753,9 @@ impl NodalRectSolver {
         self.rhs_lin = Some(rhs_lin);
     }
 
-    fn prepare_for_iter(&mut self) {
+    /// Computes the residuals into `rhs` and, if `with_jac` (or if the Jacobian's sparsity pattern hasn't been
+    /// established yet), the Jacobian into `jac_csc`.
+    fn prepare_for_iter(&mut self, with_jac: bool) {
         debug!("prepare_for_iter");
 
         let ndim = self.ndim();
@@ -675,6 +773,8 @@ impl NodalRectSolver {
             Existing {
                 pos: usize,
             },
+            /// The Jacobian isn't wanted.
+            Skip,
         }
 
         impl JacTarget {
@@ -689,6 +789,7 @@ impl NodalRectSolver {
                         jac_csc.data_mut()[idx] += x;
                         *pos += 1;
                     }
+                    JacTarget::Skip => {}
                 }
             }
 
@@ -713,14 +814,17 @@ impl NodalRectSolver {
                             "call count changed between iterations — ordered_indices assumes a stable call order"
                         );
                     }
+                    JacTarget::Skip => {}
                 }
             }
         }
 
         let mut jac_target = if self.jac_csc.nnz() == 0 {
             JacTarget::Tri { tri: TriMatI::new((ndim, ndim)), order: vec![] }
-        } else {
+        } else if with_jac {
             JacTarget::Existing { pos: self.n_lin_adds }
+        } else {
+            JacTarget::Skip
         };
 
         // Terms involving y_const in KCL. These are linear: their Jacobian entries don't depend on the variables, so
@@ -738,7 +842,9 @@ impl NodalRectSolver {
                 self.assemble_linear();
             }
             let (jac_lin, rhs_lin) = (self.jac_lin.as_ref().unwrap(), self.rhs_lin.as_ref().unwrap());
-            self.jac_csc.data_mut().copy_from_slice(jac_lin);
+            if with_jac {
+                self.jac_csc.data_mut().copy_from_slice(jac_lin);
+            }
             self.rhs.copy_from_slice(rhs_lin);
             let (indptr, indices) = (self.jac_csc.indptr(), self.jac_csc.indices());
             for (j, &x) in self.vars.iter().enumerate() {
@@ -1038,13 +1144,17 @@ impl NodalRectSolver {
         jac_target.finalize(&mut self.jac_csc, &mut self.jac_csc_idxs);
     }
 
-    fn update_vars_after_solve(&mut self) {
+    /// Updates the variables after solving, returning the largest change in a voltage, in pu.
+    fn update_vars_after_solve(&mut self) -> f64 {
         // On exit, RHS will contain the solution to J Delta x = rhs. Since NR normally solves J Delta x = -rhs
         // to determine the update, the solution to this system is actually the negative of the update, that we
         // need to *subtract* rather than add to the variables.
-        for (vari, rhsi) in self.vars.iter_mut().zip(self.rhs.iter()) {
+        let mut dv_max: f64 = 0.0;
+        for ((vari, rhsi), v_base_inv) in self.vars.iter_mut().zip(self.rhs.iter()).zip(&self.var_v_base_inv) {
             *vari -= rhsi;
+            dv_max = dv_max.max(rhsi.abs() * v_base_inv);
         }
+        dv_max
     }
 
     fn v_br(&self, m_br: usize) -> c64 {
@@ -1263,18 +1373,18 @@ impl NodalRectSolver {
         let reset_x = |vars: &mut [f64]| {for (xi, x0i) in vars.iter_mut().zip(x0.iter()) {*xi = *x0i;}};
 
         reset_x(&mut self.vars);
-        self.prepare_for_iter();
+        self.prepare_for_iter(true);
         let jij: f64 = self.jac_csc.get(i, j).copied().unwrap_or(0.0);
         debug!("i {} j {} jij {}", i, j, jij);
         let answer_jac = jij * dxj;
 
         reset_x(&mut self.vars);
-        self.prepare_for_iter();
+        self.prepare_for_iter(true);
         let rhsma: f64 = self.rhs[i];
         debug!("RHS A {i} {rhsma}");
 
         self.vars[j] += dxj;
-        self.prepare_for_iter();
+        self.prepare_for_iter(true);
         let rhsmb: f64 = self.rhs[i];
         debug!("RHS B {i} {rhsmb}");
 
@@ -1311,7 +1421,15 @@ impl NetworkSolver for NodalRectSolver {
         self.jac_lin = None;
         self.rhs_lin = None;
 
-        self.init_vars();
+        if !(self.params.warm_start && self.last_solve_succeeded) {
+            if self.params.no_load_start && self.no_load_vars.is_none() {
+                self.no_load_vars = Some(self.find_no_load_vars());
+            }
+            match &self.no_load_vars {
+                Some(Some(vars)) => self.vars.copy_from_slice(vars),
+                _ => self.init_vars(),
+            }
+        }
 
         let mut converged: bool = self.ndim() == 0; // It's possible to set up problems with no vars and eqs.
 
@@ -1323,13 +1441,20 @@ impl NetworkSolver for NodalRectSolver {
                 (var_names, eqn_names)
             });
 
+            let mut prev_residual: Option<f64> = None;
+            // Whether the last step used a fresh Jacobian, and the largest voltage change it made, in pu.
+            let mut last_step: Option<(bool, f64)> = None;
+
             // We iterate one past the end so we end up with the final status in place.
             for i in 0..=self.params.max_iter {
                 info!("Iteration {i}");
 
                 let start_iter = Instant::now();
 
-                self.prepare_for_iter();
+                // A fresh Jacobian is needed unless we're keeping the factorisation (chord) and there is one.
+                let mut fresh =
+                    self.params.method == Method::Nr || !self.klu.as_ref().is_some_and(|klu| klu.is_factorised());
+                self.prepare_for_iter(fresh);
                 self.debug_node_infos();
                 self.debug_node_src_infos();
                 self.debug_branch_src_infos();
@@ -1342,6 +1467,8 @@ impl NetworkSolver for NodalRectSolver {
                 let (i_residual, residual) = self.rhs
                     .iter().copied().map(f64::abs).enumerate().max_by(|(_, a), (_, b)| a.total_cmp(b)).unwrap();
                 info!("residual = {} @ {}", residual, i_residual);
+                let slow = prev_residual.is_some_and(|r0| residual > self.params.chord_ratio * r0);
+                prev_residual = Some(residual);
                 if let Some(prev_iter_status) = status.iteration_statuses.last_mut() {
                     prev_iter_status.final_residual = residual;
                 }
@@ -1354,18 +1481,29 @@ impl NetworkSolver for NodalRectSolver {
                     info!("Exceeded max iter");
                     iter_status.flags |= SolverStatusFlags::MAX_ITER_EXCEEDED;
                     converged = false;
-                } else if residual < self.params.tol {
+                } else if match last_step {
+                    None => residual < self.params.tol,
+                    Some((true, dv)) => residual < self.params.tol && dv < self.params.vtol_nr,
+                    Some((false, dv)) => residual < self.params.tol && dv < self.params.vtol_chord,
+                } {
                     info!("Converged, with residual = {} vs tolerance {}", residual, self.params.tol);
                     iter_status.flags |= SolverStatusFlags::SUCCESS;
                     converged = true;
                 } else {
+                    if !fresh && slow {
+                        // The kept factorisation isn't converging well enough: refactorise with a fresh Jacobian.
+                        self.prepare_for_iter(true);
+                        fresh = true;
+                    }
                     info!("solve_klu");
                     let start_ls = Instant::now();
                     let klu = match self.klu.as_mut() {
                         Some(klu) => Ok(klu),
                         None => KluFactors::new(&self.jac_csc).map(|klu| self.klu.insert(klu)),
                     };
-                    let solve_klu_result = klu.and_then(|klu| klu.solve(&mut self.jac_csc, &mut self.rhs));
+                    let solve_klu_result = klu.and_then(|klu| {
+                        if fresh {klu.solve(&mut self.jac_csc, &mut self.rhs)} else {klu.solve_existing(&mut self.rhs)}
+                    });
                     let end_ls = Instant::now();
                     iter_status.linear_solver_time_s = (end_ls - start_ls).as_secs_f64();
                     if solve_klu_result.is_err() {
@@ -1376,7 +1514,9 @@ impl NetworkSolver for NodalRectSolver {
                     } else {
                         info!("solve_klu succeeded.");
                         iter_status.flags |= SolverStatusFlags::SUCCESS;
-                        self.update_vars_after_solve();
+                        let dv = self.update_vars_after_solve();
+                        info!("largest voltage change = {dv:e} pu (fresh Jacobian: {fresh})");
+                        last_step = Some((fresh, dv));
                         debug!("Updated vars:");
                         self.debug_vars();
                     }
@@ -1408,6 +1548,7 @@ impl NetworkSolver for NodalRectSolver {
         if converged {
             self.propagate_to_model();
         }
+        self.last_solve_succeeded = converged;
         let end = Instant::now();
         status.status.total_time_s = (end - start).as_secs_f64();
         status
@@ -1427,7 +1568,14 @@ fn has_slack(nmod: &NetworkModel) -> bool {
 inventory::submit! {
     SolverPlugin {
         key: "nodal_rect",
-        constructor: |nmod| Box::new(NodalRectSolver::new(nmod)),
+        constructor: |nmod, params| {
+            let params = if params.is_null() {
+                Params::default()
+            } else {
+                Params::deserialize(params).map_err(|e| e.to_string())?
+            };
+            Ok(Box::new(NodalRectSolver::with_params(nmod, params)))
+        },
     }
 }
 
@@ -1481,7 +1629,7 @@ mod tests {
     // connection, each iteration doubles the voltage and halves the residual until it's below the tolerance; for two
     // connections with opposite powers, any voltage solves the equations, so it stays at its initial value.
     fn check_unsupplied(mut netw: Network) {
-        let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+        let result = crate::solve_network(&mut netw, "nodal_rect", None, None).unwrap();
         assert!(!result.statuses.is_empty());
         for status in result.statuses.iter() {
             assert!(status.status.flags.contains(SolverStatusFlags::SUCCESS | SolverStatusFlags::UNSUPPLIED));
@@ -1543,7 +1691,7 @@ mod tests {
         let i = vec![c!(0.1, 0.02), c!(0.2, -0.03), c!(0.15, 0.01)];
         netw.add_element(crate::Load::new_wye(3, None, Some(i.clone()), None, true).into_element("ld", nodes_ld)).unwrap();
 
-        let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+        let result = crate::solve_network(&mut netw, "nodal_rect", None, None).unwrap();
         assert!(result.statuses.iter().all(|s| s.status.flags.contains(SolverStatusFlags::SUCCESS)));
 
         let ld = netw.element("ld").unwrap();

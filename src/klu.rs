@@ -135,6 +135,23 @@ impl KluFactors {
         Ok(())
     }
 
+    /// Whether there's a factorisation, which [`Self::solve_existing`] needs.
+    pub(crate) fn is_factorised(&self) -> bool {
+        !self.numeric.is_null()
+    }
+
+    /// Solves with the existing factorisation, of an earlier matrix with the same sparsity pattern, overwriting b with
+    /// the solution.
+    pub(crate) fn solve_existing(&mut self, b: &mut [f64]) -> Result<(), String> {
+        assert!(self.is_factorised(), "no factorisation");
+        unsafe {
+            if klu_solve(self.symbolic, self.numeric, b.len() as i32, 1, b.as_mut_ptr(), &mut self.common) == 0 {
+                return Err(format!("klu_solve failed with status {}", self.common.status));
+            }
+        }
+        Ok(())
+    }
+
     #[cfg(debug_assertions)]
     unsafe fn debug_print(&mut self, col_ptr: *const i32, values: *mut f64) {
         let (symbolic, numeric, common) = (self.symbolic, self.numeric, &mut self.common);

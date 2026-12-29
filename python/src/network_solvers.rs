@@ -1,6 +1,7 @@
 use ::griphos as gr;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use pyo3::Borrowed;
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction};
 
@@ -107,8 +108,33 @@ fn solve_network_result_to_py(
     Ok(SolveNetworkResult { statuses, solvers })
 }
 
-fn unknown_solver_to_pyerr(err: gr::UnknownSolver) -> PyErr {
-    PyValueError::new_err(err.to_string()) // assumes UnknownSolver: Display
+fn solver_error_to_pyerr(err: gr::SolverError) -> PyErr {
+    PyValueError::new_err(err.to_string())
+}
+
+/// Converts a JSON-compatible Python object (dicts with string keys, lists, tuples, strings, numbers, booleans and
+/// None) to JSON.
+fn py_to_json(obj: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
+    use serde_json::Value;
+    if obj.is_none() {
+        Ok(Value::Null)
+    } else if let Ok(b) = obj.cast::<PyBool>() {
+        Ok(Value::Bool(b.is_true()))
+    } else if obj.is_instance_of::<PyInt>() {
+        Ok(Value::from(obj.extract::<i64>()?))
+    } else if let Ok(x) = obj.cast::<PyFloat>() {
+        serde_json::Number::from_f64(x.value()).map(Value::Number)
+            .ok_or_else(|| PyValueError::new_err(format!("can't convert {x} to JSON")))
+    } else if let Ok(s) = obj.cast::<PyString>() {
+        Ok(Value::String(s.to_str()?.to_owned()))
+    } else if let Ok(d) = obj.cast::<PyDict>() {
+        let entries = d.iter().map(|(k, v)| Ok((k.extract::<String>()?, py_to_json(&v)?)));
+        entries.collect::<PyResult<_>>().map(Value::Object)
+    } else if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
+        obj.try_iter()?.map(|x| py_to_json(&x?)).collect::<PyResult<_>>().map(Value::Array)
+    } else {
+        Err(PyValueError::new_err(format!("can't convert {obj} to JSON")))
+    }
 }
 
 /// Solves the network using the given solver (specified as a key).
@@ -125,18 +151,22 @@ fn unknown_solver_to_pyerr(err: gr::UnknownSolver) -> PyErr {
 ///     netw: The network to solve for.
 ///     solver_name: The solver selection key, such as "nodal_rect".
 ///     solvers: Optional `NetworkSolvers` from a previous call; if supplied will reuse these if possible.
+///     params: Optional solver parameters, as a JSON-compatible dict, e.g. `{"method": "nr", "tol": 1e-8}` for
+///         "nodal_rect". Solvers are only reused with the same parameters.
 #[gen_stub_pyfunction]
 #[pyfunction]
-#[pyo3(signature = (netw, solver_name, solvers=None))]
+#[pyo3(signature = (netw, solver_name, solvers=None, params=None))]
 pub fn solve_network(
     py: Python,
     netw: &mut Network,
     solver_name: &str,
     solvers: Option<NetworkSolvers>,
+    params: Option<Bound<'_, PyDict>>,
 ) -> PyResult<SolveNetworkResult> {
     let solvers_rust = solvers.map(|s| s.0.expect("FromPyObject guarantees Some here"));
+    let params = params.map(|p| py_to_json(p.as_any())).transpose()?;
 
-    let result = gr::solve_network(&mut netw.inner.borrow_mut(), solver_name, solvers_rust)
-        .map_err(unknown_solver_to_pyerr)?;
+    let result = gr::solve_network(&mut netw.inner.borrow_mut(), solver_name, solvers_rust, params.as_ref())
+        .map_err(solver_error_to_pyerr)?;
     solve_network_result_to_py(py, result)
 }

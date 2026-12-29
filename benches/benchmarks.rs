@@ -46,7 +46,7 @@ fn bench_combinations(c: &mut Criterion, reuse: bool) {
         for &solver_name in &solvers {
             // Untimed, once: parse + first solve.
             let mut netw = parse_ejson_file(filename).unwrap();
-            let mut result = Some(solve_network(&mut netw, solver_name, None).unwrap());
+            let mut result = Some(solve_network(&mut netw, solver_name, None, None).unwrap());
 
             let mut attempts: u64 = 0;
             let mut successes: u64 = 0;
@@ -56,7 +56,7 @@ fn bench_combinations(c: &mut Criterion, reuse: bool) {
                     let prev = result.take().unwrap();
                     // Reuse the previous solver state, or discard it and rebuild.
                     let prev_solvers = if reuse { Some(prev.solvers) } else { None };
-                    let res = solve_network(&mut netw, solver_name, prev_solvers).unwrap();
+                    let res = solve_network(&mut netw, solver_name, prev_solvers, None).unwrap();
                     attempts += 1;
                     if is_success(&res) {
                         successes += 1;

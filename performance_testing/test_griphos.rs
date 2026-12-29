@@ -22,7 +22,7 @@ fn main() {
 
     let mut netw = parse_ejson_file(&args.infile)
         .expect("Error parsing ejson file {netw_fname}");
-    let result = solve_network(&mut netw, solver_name, None).unwrap();
+    let result = solve_network(&mut netw, solver_name, None, None).unwrap();
 
     let mut outfile = File::create(&args.outfile).unwrap();
     let all_ok = result.statuses.iter().all(|x| x.status.flags.contains(SolverStatusFlags::SUCCESS));

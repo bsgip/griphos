@@ -5,7 +5,7 @@ fn fmt_polar(x: c64) -> String {
 }
 
 pub fn run_network(mut netw: Network, solver_name: &str) {
-    solve_network(&mut netw, solver_name, None).unwrap();
+    solve_network(&mut netw, solver_name, None, None).unwrap();
 
     println!("Bus Voltages:");
     for b in netw.buses() {

@@ -2,6 +2,7 @@ import griphos as gr
 from griphos import nd_id
 
 from pathlib import Path
+import pytest
 
 TEST_DATA_DIR = Path(__file__).resolve().parents[2] / "test_data"
 
@@ -193,6 +194,18 @@ def test_connector_switch_state():
     result = gr.solve_network(netw, "nodal_rect", result.solvers)
     assert gr.SolverStatusFlags(result.statuses[0].status.flags) == gr.SolverStatusFlags.SUCCESS
     assert all(abs(abs(v) - 230.0) < 1e-6 for v in netw.bus("b2").vs()[:3])
+
+
+def test_solver_params():
+    netw = gr.parse_ejson_file(f"{TEST_DATA_DIR}/netw-i3l3s3.json")
+    gr.solve_network(netw, "nodal_rect")
+    vs_default = netw.bus("nd2").vs()
+    result = gr.solve_network(netw, "nodal_rect", params={"method": "nr", "tol": 1e-9})
+    assert all(gr.SolverStatusFlags.SUCCESS in gr.SolverStatusFlags(s.status.flags) for s in result.statuses)
+    assert max(abs(a - b) for a, b in zip(netw.bus("nd2").vs(), vs_default)) < 1e-6
+    for bad in [{"method": "gauss"}, {"tolerance": 1e-9}, {"tol": "small"}]:
+        with pytest.raises(ValueError):
+            gr.solve_network(netw, "nodal_rect", params=bad)
 
 
 def test_generic_element_setters():

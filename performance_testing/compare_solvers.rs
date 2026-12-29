@@ -120,7 +120,7 @@ fn main() {
                 let mut solvers: Option<NetworkSolvers> = None;
                 for _ in 0..args.iters_inner {
                     let result = std::hint::black_box(
-                        solve_network(&mut netw, solver_name, solvers).unwrap()
+                        solve_network(&mut netw, solver_name, solvers, None).unwrap()
                     );
                     all_ok &= result.statuses.iter().all(|x| x.status.flags.contains(SolverStatusFlags::SUCCESS));
                     n_iter += result.statuses.iter().map(|status| status.iteration_statuses.len()).sum::<usize>();

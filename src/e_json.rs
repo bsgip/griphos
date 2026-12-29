@@ -515,7 +515,7 @@ mod tests {
         };
         let solve = |z_p: Option<c64>, z_s: Option<c64>| -> Vec<c64> {
             let mut netw = parse(z_p, z_s).unwrap();
-            let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+            let result = crate::solve_network(&mut netw, "nodal_rect", None, None).unwrap();
             assert!(result.statuses.iter().all(|s| s.status.flags.contains(crate::SolverStatusFlags::SUCCESS)));
             let mut buses: Vec<_> = netw.buses().map(|b| (b.borrow().uid().to_string(), b.borrow().vs().collect()))
                 .collect::<Vec<(String, Vec<c64>)>>();
@@ -581,7 +581,7 @@ mod tests {
         }).to_string();
 
         let mut netw = parse_ejson(netw_json("2.0.0", ["N", "G"]).as_bytes()).unwrap();
-        let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+        let result = crate::solve_network(&mut netw, "nodal_rect", None, None).unwrap();
         assert!(result.statuses.iter().all(|s| s.status.flags.contains(crate::SolverStatusFlags::SUCCESS)));
         let v = |b: &str, p: Phase| netw.bus(b).unwrap().borrow().node(p).unwrap().v();
         assert!(v("b1", Phase::N).norm() < 1e-9);
@@ -611,7 +611,7 @@ mod tests {
             ]
         }).to_string();
         let mut netw = parse_ejson(netw_json.as_bytes()).unwrap();
-        let result = crate::solve_network(&mut netw, "nodal_rect", None).unwrap();
+        let result = crate::solve_network(&mut netw, "nodal_rect", None, None).unwrap();
         assert!(result.statuses.iter().all(|s| s.status.flags.contains(crate::SolverStatusFlags::SUCCESS)));
         let v = |p: Phase| netw.bus("b2").unwrap().borrow().node(p).unwrap().v();
         assert!(v(Phase::N1).norm() > 1e-3); // In kV: about 3 V.

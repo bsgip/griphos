@@ -72,7 +72,7 @@ fn main() {
         for row in t_rows {
             set_load(&netw, &row[1], &row[2..]);
         }
-        let result = solve_network(&mut netw, &args.solver, solvers.take()).unwrap();
+        let result = solve_network(&mut netw, &args.solver, solvers.take(), None).unwrap();
         if args.reuse_solvers {
             solvers = Some(result.solvers);
         }

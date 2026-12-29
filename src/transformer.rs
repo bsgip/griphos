@@ -813,7 +813,7 @@ mod tests {
             .chain(PHASES_ABCN.iter().map(|p| nd_id!(bus1_uid, *p))).collect();
         netw.add_element(tx.into_element("transformer", bts)).unwrap();
 
-        let solve_result = solve_network(&mut netw, "nodal_rect", None);
+        let solve_result = solve_network(&mut netw, "nodal_rect", None, None);
         assert!(solve_result.is_ok());
         let solve_result = solve_result.unwrap();
         for status in solve_result.statuses.iter() {

@@ -220,7 +220,7 @@ impl GuiServer {
             "solve_network" => {
                 let Some(netw) = &mut self.netw else { return (404, None) };
                 let t_start = Instant::now();
-                match solve_network(netw, &self.solver, self.solvers.take()) {
+                match solve_network(netw, &self.solver, self.solvers.take(), None) {
                     Ok(result) => {
                         let solve_time_ms = t_start.elapsed().as_millis() as u64;
                         let ok = result.statuses.iter().all(|x| x.status.flags.contains(SolverStatusFlags::SUCCESS));

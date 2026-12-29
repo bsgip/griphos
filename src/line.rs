@@ -281,7 +281,7 @@ mod tests {
                     netw.add_element(shunt.into_element(uid, nds)).unwrap();
                 }
             }
-            let result = solve_network(&mut netw, "nodal_rect", None).unwrap();
+            let result = solve_network(&mut netw, "nodal_rect", None, None).unwrap();
             assert!(result.statuses.iter().all(|s| s.status.flags.contains(crate::SolverStatusFlags::SUCCESS)));
             netw.bus("bus_1").unwrap().borrow().vs().collect()
         };

@@ -24,7 +24,7 @@ fn main() {
     for _ in 0..args.iters_outer {
         let mut solvers: Option<NetworkSolvers> = None;
         for _ in 0..args.iters_inner {
-            let result = std::hint::black_box(solve_network(&mut netw, &args.solver, solvers).unwrap());
+            let result = std::hint::black_box(solve_network(&mut netw, &args.solver, solvers, None).unwrap());
             solvers = Some(result.solvers);
         }
     }

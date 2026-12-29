@@ -1064,7 +1064,7 @@ def parse_ejson(file: typing.Any) -> Network:
     Parse an e-JSON file like object into a Network.
     """
 
-def solve_network(netw: Network, solver_name: builtins.str, solvers: typing.Optional[NetworkSolvers] = None) -> SolveNetworkResult:
+def solve_network(netw: Network, solver_name: builtins.str, solvers: typing.Optional[NetworkSolvers] = None, params: typing.Optional[dict] = None) -> SolveNetworkResult:
     r"""
     Solves the network using the given solver (specified as a key).
     
@@ -1080,6 +1080,8 @@ def solve_network(netw: Network, solver_name: builtins.str, solvers: typing.Opti
         netw: The network to solve for.
         solver_name: The solver selection key, such as "nodal_rect".
         solvers: Optional `NetworkSolvers` from a previous call; if supplied will reuse these if possible.
+        params: Optional solver parameters, as a JSON-compatible dict, e.g. `{"method": "nr", "tol": 1e-8}` for
+            "nodal_rect". Solvers are only reused with the same parameters.
     """
 
 def typical_tx_z_series(s_va: builtins.float, v_v: builtins.float) -> builtins.complex:
