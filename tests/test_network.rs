@@ -100,6 +100,48 @@ mod tests {
         assert_ne!(netw.structure_hash(), hash);
     }
 
+    // The structure version increases on structural changes, and only then, whatever the kind of element.
+    #[test]
+    fn test_structure_version() {
+        let mut netw = test_netw_ejson("netw-i3l3s3.json");
+        let ld = netw.element("ld2").unwrap().downcast::<Load>().unwrap();
+        let ln = netw.element("ln1_2").unwrap().downcast::<Line>().unwrap();
+        let src = netw.element("in1").unwrap().downcast::<Source>().unwrap();
+        let (nd2a, nd2b, nd2c) = (nd_id!("nd2", Phase::A), nd_id!("nd2", Phase::B), nd_id!("nd2", Phase::C));
+        let conn = Connector::new(2, SwitchState::Closed).into_element("c", vec![nd2a.clone(), nd2a]);
+        let conn = netw.add_element(conn).unwrap();
+        let gen_elem = GenericElement::new(2, vec![(0, 1)]).into_element("ge", vec![nd2b, nd2c]);
+        let gen_elem = netw.add_element(gen_elem).unwrap();
+
+        // Checks whether f changes the structure version, and that it does if it changes the structure hash.
+        let mut check = |changes: bool, f: &dyn Fn()| {
+            let (version, hash) = (netw.structure_version(), netw.structure_hash());
+            f();
+            assert_eq!(netw.structure_version() > version, changes);
+            assert!(netw.structure_hash() == hash || netw.structure_version() > version);
+        };
+        check(false, &|| ld.borrow_mut().ld_s_const_mut().unwrap().iter_mut().for_each(|s| *s *= 2.0));
+        check(false, &|| ld.borrow_mut().set_is_in_service(true));
+        check(true, &|| ld.borrow_mut().set_is_in_service(false));
+        check(true, &|| ld.borrow_mut().set_is_in_service(true));
+        check(true, &|| ld.borrow_mut().set_terminal_grounded(0, true).unwrap());
+        check(false, &|| ld.borrow_mut().set_terminal_grounded(0, true).unwrap());
+        let y = ln.borrow().live_y_const();
+        check(false, &|| ln.borrow_mut().set_live_y_const(y.iter().map(|&(ij, x)| (ij, 2.0 * x)).collect()).unwrap());
+        check(true, &|| ln.borrow_mut().set_live_y_const(y[1..].to_vec()).unwrap());
+        check(false, &|| src.borrow_mut().set_vmag(vec![0.25; 3]).unwrap());
+        check(true, &|| src.borrow_mut().set_control(SourceControl::PQ {s: vec![C_ZERO; 3]}).unwrap());
+        check(false, &|| conn.borrow_mut().set_switch_state(SwitchState::NoSwitch));
+        check(true, &|| conn.borrow_mut().set_switch_state(SwitchState::Open));
+        check(true, &|| gen_elem.borrow_mut().set_live_s_const(vec![(0, c!(1.0, 0.0))]).unwrap());
+        check(false, &|| gen_elem.borrow_mut().set_live_s_const(vec![(0, c!(2.0, 0.0))]).unwrap());
+        drop(check);
+
+        let version = netw.structure_version();
+        netw.add_bus(Bus::new("nd3", vec![Phase::A], 1.0)).unwrap();
+        assert!(netw.structure_version() > version);
+    }
+
     fn bus_vs(netw: &Network) -> Vec<c64> {
         netw.buses().flat_map(|b| b.borrow().vs().collect::<Vec<_>>()).collect()
     }

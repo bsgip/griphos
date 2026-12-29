@@ -1,7 +1,7 @@
 //! Load elements.
 
 use crate::foundation::{CooMat, CooVec, dense_to_coo_vec, dense_diag_to_coo_mat, c64};
-use crate::network::{NodeId, Element, ElementSpec};
+use crate::network::{NodeId, Element, ElementSpec, new_structure_version};
 
 /// A load element, using a ZIP load model.
 #[derive(Debug)]
@@ -18,6 +18,8 @@ pub struct Load {
     ld_s_const: Option<Vec<c64>>,
     /// Index of any grounded terminal(s), normally the neutral terminal of the load if there is one.
     ld_grounding: Vec<usize>,
+    /// Updated (see [`new_structure_version`]) when the structure changes.
+    structure_version: u64,
 }
 
 crate::impl_type_str_of!(Load);
@@ -33,7 +35,7 @@ impl Load {
         ld_grounding: Option<Vec<usize>>,
     ) -> Load {
         let ld_grounding = ld_grounding.unwrap_or_default();
-        Load {n_terms, branch_wiring, ld_y_const, ld_i_const, ld_s_const, ld_grounding }
+        Load {n_terms, branch_wiring, ld_y_const, ld_i_const, ld_s_const, ld_grounding, structure_version: 0 }
     }
 
     /// Creates a new wye connected load.
@@ -44,7 +46,7 @@ impl Load {
         let n_terms = n_phases + 1;
         let branch_wiring = (0..n_phases).map(|i| (i, n_phases)).collect();
         let ld_grounding = if is_grounded {vec![n_phases]} else {vec![]};
-        Load { n_terms, branch_wiring, ld_y_const, ld_i_const, ld_s_const, ld_grounding }
+        Load { n_terms, branch_wiring, ld_y_const, ld_i_const, ld_s_const, ld_grounding, structure_version: 0 }
     }
 
     /// Creates a new delta connected load.
@@ -52,7 +54,8 @@ impl Load {
         n_phases: usize, ld_y_const: Option<Vec<c64>>, ld_i_const: Option<Vec<c64>>, ld_s_const: Option<Vec<c64>>
     ) -> Load {
         let branch_wiring: Vec<(usize, usize)> = (0..n_phases).map(|i| (i, (i+1) % n_phases)).collect();
-        Load { n_terms: n_phases, branch_wiring, ld_y_const, ld_i_const, ld_s_const, ld_grounding: vec![] }
+        let (n_terms, ld_grounding) = (n_phases, vec![]);
+        Load { n_terms, branch_wiring, ld_y_const, ld_i_const, ld_s_const, ld_grounding, structure_version: 0 }
     }
 
     /// Wraps a [`Load`] in a new [`Element`], with the given terminal mapping.
@@ -97,19 +100,24 @@ impl Load {
         if terminal >= self.n_terms {
             return Err(format!("terminal {terminal} is out of range: the load has {} terminals", self.n_terms));
         }
-        if grounded {
-            if !self.ld_grounding.contains(&terminal) {
+        if self.ld_grounding.contains(&terminal) != grounded {
+            if grounded {
                 self.ld_grounding.push(terminal);
                 self.ld_grounding.sort();
+            } else {
+                self.ld_grounding.retain(|&t| t != terminal);
             }
-        } else {
-            self.ld_grounding.retain(|&t| t != terminal);
+            self.structure_version = new_structure_version();
         }
         Ok(())
     }
 }
 
 impl ElementSpec for Load {
+    fn structure_version(&self) -> u64 {
+        self.structure_version
+    }
+
     fn n_terms(&self) -> usize {
         self.n_terms
     }

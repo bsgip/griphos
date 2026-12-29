@@ -255,9 +255,10 @@ pub fn solver_constructor(key: &str) -> Result<SolverConstructor, UnknownSolver>
 
 /// The solvers for a network, one per island, as returned by [`solve_network`] for reuse in later calls.
 ///
-/// Records the [`Network::structure_hash`] of the network the solvers were created from, so that [`solve_network`] can
-/// tell whether they can be reused.
+/// Records the [`Network::structure_version`] (and [`Network::structure_hash`]) of the network the solvers were created
+/// from, so that [`solve_network`] can tell whether they can be reused.
 pub struct NetworkSolvers {
+    structure_version: u64,
     structure_hash: u64,
     solvers: Vec<Box<dyn NetworkSolver>>,
 }
@@ -266,9 +267,9 @@ impl NetworkSolvers {
     /// Creates new solvers for `netw`, one per island, using the solver with the given key.
     pub fn new(netw: &Network, solver_name: &str) -> Result<NetworkSolvers, UnknownSolver> {
         let ctor = solver_constructor(solver_name)?;
-        let structure_hash = netw.structure_hash();
+        let (structure_version, structure_hash) = (netw.structure_version(), netw.structure_hash());
         let solvers = NetworkModels::new(netw).islands.into_iter().map(ctor).collect();
-        Ok(NetworkSolvers { structure_hash, solvers })
+        Ok(NetworkSolvers { structure_version, structure_hash, solvers })
     }
 
     /// The [`Network::structure_hash`] of the network the solvers were created from.
@@ -314,9 +315,9 @@ pub struct SolveNetworkResult {
 /// [`SolverStatusFlags::UNSUPPLIED`]), and treats it as de-energised, with zero voltages and currents.
 ///
 /// Between calls, values in the network such as load powers and source setpoints may change, and reused solvers will
-/// pick up the changes. Supplied solvers are only reused if the network's [`Network::structure_hash`] matches the one
-/// they were created from. Otherwise, the structure has changed (e.g. an element was added or taken out of service),
-/// and new solvers are created instead.
+/// pick up the changes. Supplied solvers are only reused if the network's [`Network::structure_version`] matches the
+/// one they were created from. Otherwise, the structure may have changed (e.g. an element was added or taken out of
+/// service), and new solvers are created instead.
 ///
 /// # Examples
 ///
@@ -333,7 +334,13 @@ pub fn solve_network(
     solvers: Option<NetworkSolvers>,
 ) -> Result<SolveNetworkResult, UnknownSolver> {
     let mut solvers = match solvers {
-        Some(solvers) if solvers.structure_hash == netw.structure_hash() => solvers,
+        Some(solvers) if solvers.structure_version == netw.structure_version() => {
+            debug_assert_eq!(
+                solvers.structure_hash, netw.structure_hash(),
+                "the network's structure changed without its structure version changing"
+            );
+            solvers
+        }
         solvers => {
             if solvers.is_some() {
                 info!("Network structure changed: creating new solvers.");

@@ -49,6 +49,7 @@ use std::fmt::Display;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::marker::PhantomData;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::vec::Vec;
 
 use indexmap::map::Entry;
@@ -340,6 +341,13 @@ pub struct BranchState {
 impl_g_serialize!(BranchState);
 impl_disp_from_fmt!(BranchState);
 
+static NEXT_STRUCTURE_VERSION: AtomicU64 = AtomicU64::new(1);
+
+/// Returns a new structure version, greater than any returned before: see [`Network::structure_version`].
+pub fn new_structure_version() -> u64 {
+    NEXT_STRUCTURE_VERSION.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Common data of all elements.
 #[derive(Debug)]
 pub struct ElementCommon {
@@ -354,6 +362,9 @@ pub struct ElementCommon {
 
     /// The branch info, a vector of [`BranchState`] of the element.
     pub branch_states: Vec<BranchState>,
+
+    /// Updated (see [`new_structure_version`]) when the element's in service status changes.
+    structure_version: u64,
 }
 
 /// Trait for types that have an associated type_str string. Each ElementSpec must implement this, normally using
@@ -396,6 +407,12 @@ impl<T: TypeStrOf> TypeStr for T {
 pub trait ElementSpec: Any + std::fmt::Debug + Send + Sync + TypeStrOf + TypeStr {
     /// Returns the number of terminals (connection points).
     fn n_terms(&self) -> usize;
+
+    /// Returns the spec's structure version: 0, or the value from [`new_structure_version`] when the spec's structure
+    /// (see [`Network::structure_hash`]) last changed. Specs that can change their structure must override this.
+    fn structure_version(&self) -> u64 {
+        0
+    }
 
     /// Returns the number of branches (node-node connections)
     ///
@@ -678,7 +695,7 @@ impl<S: ElementSpec> Element<S> {
         assert!(node_ids.len() == n_terms, "Element expects {} node_ids", n_terms);
         let n_branches = spec.live_n_branches();
         let branch_states = vec![BranchState::default(); n_branches];
-        let common = ElementCommon { uid, is_in_service: true, node_ids, branch_states };
+        let common = ElementCommon { uid, is_in_service: true, node_ids, branch_states, structure_version: 0 };
         Self::from_inner(ElementInner { common, spec: Box::new(spec) }.into_shared())
     }
 
@@ -745,6 +762,11 @@ where
     /// Returns the in_service status of the element.
     pub fn is_in_service(&self) -> bool {
         self.common.is_in_service
+    }
+
+    /// Returns the element's structure version: see [`Network::structure_version`].
+    pub fn structure_version(&self) -> u64 {
+        self.common.structure_version.max(self.spec.structure_version())
     }
 
     /// Returns a reference to the [`NodeId`]s of the element.
@@ -899,7 +921,10 @@ where
 impl<'a, S: ElementSpec + ?Sized> ElementBorrowedMut<'a, S> {
     /// Sets the in_service status of the element.
     pub fn set_is_in_service(&mut self, is_in_service: bool) {
-        self.common.is_in_service = is_in_service
+        if is_in_service != self.common.is_in_service {
+            self.common.is_in_service = is_in_service;
+            self.common.structure_version = new_structure_version();
+        }
     }
 
     /// Convenience function that returns a mutable state view into branch `i`.
@@ -996,6 +1021,10 @@ pub struct Network {
     /// Master list of elements.
     #[serde(serialize_with="serialize_with_wrap")]
     elements: IndexMap<String, Element>,
+
+    /// Updated (see [`new_structure_version`]) when buses or elements are added.
+    #[serde(skip)]
+    structure_version: u64,
 }
 
 impl Network {
@@ -1004,6 +1033,7 @@ impl Network {
         Network {
             buses: IndexMap::new(),
             elements: IndexMap::new(),
+            structure_version: 0,
         }
     }
 
@@ -1061,6 +1091,7 @@ impl Network {
             },
             Entry::Vacant(entry) => {
                 let bus = entry.insert(bus.into_shared());
+                self.structure_version = new_structure_version();
                 Ok(bus.clone())
             }
         }
@@ -1077,9 +1108,18 @@ impl Network {
             },
             Entry::Vacant(entry) => {
                 entry.insert(erased);
+                self.structure_version = new_structure_version();
                 Ok(element.clone())
             }
         }
+    }
+
+    /// Returns the network's structure version, which increases whenever its structure (see [`Self::structure_hash`])
+    /// may have changed: when buses or elements are added, and when elements change their structure, e.g. by being
+    /// switched or taken out of service. Solvers record the version of the network they were created from, so they can
+    /// be reused only while it is unchanged. It's much cheaper than [`Self::structure_hash`].
+    pub fn structure_version(&self) -> u64 {
+        self.elements.values().map(|e| e.borrow().structure_version()).fold(self.structure_version, u64::max)
     }
 
     /// Returns a hash of the network's structure: everything that solvers depend on, other than values such as powers,

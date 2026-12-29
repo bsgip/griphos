@@ -26,6 +26,9 @@ pub struct Source {
     control: SourceControl,
     /// Index of any grounded terminal(s), normally the neutral terminal of the load if there is one.
     grounding: Vec<usize>,
+    /// Updated (see [`new_structure_version`]) when the structure changes.
+    #[serde(skip)]
+    structure_version: u64,
 }
 
 crate::impl_type_str_of!(Source);
@@ -35,7 +38,7 @@ impl Source {
     pub fn new(
         n_terms: usize, branch_wiring: Vec<(usize, usize)>, control: SourceControl, live_grounding: Option<Vec<usize>>
     ) -> Source {
-        Source { n_terms, branch_wiring, control, grounding: live_grounding.unwrap_or_default() }
+        Source { n_terms, branch_wiring, control, grounding: live_grounding.unwrap_or_default(), structure_version: 0 }
     }
 
     /// Creates a new wye-connected slack source with default positive sequence reference angles.
@@ -47,6 +50,7 @@ impl Source {
             branch_wiring: wye_connection(n_phases).unwrap(),
             control: SourceControl::SL {vmag: vec![vmag; n_phases], vang },
             grounding,
+            structure_version: 0,
         }
     }
 
@@ -58,6 +62,7 @@ impl Source {
             branch_wiring: delta_connection(n_phases).unwrap(),
             control: SourceControl::SL {vmag: vec![vmag; n_phases], vang },
             grounding: vec![],
+            structure_version: 0,
         }
     }
 
@@ -69,6 +74,7 @@ impl Source {
             branch_wiring: wye_connection(n_phases).unwrap(),
             control: SourceControl::PV { p: vec![p_tot / n_phases as f64; n_phases], vmag: vec![vmag; n_phases] },
             grounding,
+            structure_version: 0,
         }
     }
 
@@ -79,6 +85,7 @@ impl Source {
             branch_wiring: delta_connection(n_phases).unwrap(),
             control: SourceControl::PV { p: vec![p_tot / n_phases as f64; n_phases], vmag: vec![vmag; n_phases] },
             grounding: vec![],
+            structure_version: 0,
         }
     }
 
@@ -90,6 +97,7 @@ impl Source {
             branch_wiring: wye_connection(n_phases).unwrap(),
             control: SourceControl::PQ { s: vec![s_tot / n_phases as f64; n_phases] },
             grounding,
+            structure_version: 0,
         }
     }
 
@@ -100,6 +108,7 @@ impl Source {
             branch_wiring: delta_connection(n_phases).unwrap(),
             control: SourceControl::PQ { s: vec![s_tot / n_phases as f64; n_phases] },
             grounding: vec![],
+            structure_version: 0,
         }
     }
 
@@ -136,6 +145,9 @@ impl Source {
         };
         for n in lens {
             self.check_len(n)?;
+        }
+        if std::mem::discriminant(&control) != std::mem::discriminant(&self.control) {
+            self.structure_version = new_structure_version();
         }
         self.control = control;
         Ok(())
@@ -200,6 +212,10 @@ impl Source {
 }
 
 impl ElementSpec for Source {
+    fn structure_version(&self) -> u64 {
+        self.structure_version
+    }
+
     fn n_terms(&self) -> usize {
         self.n_terms
     }

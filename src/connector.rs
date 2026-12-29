@@ -14,6 +14,9 @@ pub struct Connector {
     n_terms: usize,
     copper_plate: Vec<Vec<usize>>,
     switch_state: SwitchState,
+    /// Updated (see [`new_structure_version`]) when the structure changes.
+    #[serde(skip)]
+    structure_version: u64,
 }
 
 crate::impl_type_str_of!(Connector);
@@ -21,7 +24,7 @@ crate::impl_type_str_of!(Connector);
 impl Connector {
     /// Creates a `Connector` with the given terminal count and switch state.
     pub fn new(n_terms: usize, switch_state: SwitchState) -> Connector {
-        Connector {n_terms, copper_plate: vec![], switch_state}
+        Connector {n_terms, copper_plate: vec![], switch_state, structure_version: 0}
     }
 
     /// Wraps this connector as an [`Element`], bound to the given bus node IDs.
@@ -58,11 +61,18 @@ impl Connector {
 
     /// Sets the switch state.
     pub fn set_switch_state(&mut self, switch_state: SwitchState) {
+        if (switch_state == SwitchState::Open) != (self.switch_state == SwitchState::Open) {
+            self.structure_version = new_structure_version();
+        }
         self.switch_state = switch_state;
     }
 }
 
 impl ElementSpec for Connector {
+    fn structure_version(&self) -> u64 {
+        self.structure_version
+    }
+
     fn n_terms(&self) -> usize {
         self.n_terms
     }

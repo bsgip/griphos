@@ -1,7 +1,7 @@
 //! A generic element that can have various functions.
 
 use crate::foundation::{CooMat, c64};
-use crate::network::{NodeId, Element, ElementSpec};
+use crate::network::{NodeId, Element, ElementSpec, new_structure_version};
 
 /// A generic, non-specialized element.
 ///
@@ -30,6 +30,8 @@ pub struct GenericElement {
     copper_plate: Vec<Vec<usize>>,
     /// Grounded bus nodes.
     grounding: Vec<usize>,
+    /// Updated (see [`new_structure_version`]) when the structure changes.
+    structure_version: u64,
 }
 
 crate::impl_type_str_of!(GenericElement);
@@ -109,11 +111,16 @@ impl GenericElement {
 impl GenericElement {
     // Sets a field, restoring its old value and returning an error if the element is then invalid (e.g. a branch index
     // is out of range).
-    fn set_checked<T>(&mut self, field: fn(&mut Self) -> &mut T, value: T) -> Result<(), String> {
+    fn set_checked<K: PartialEq, V>(
+        &mut self, field: fn(&mut Self) -> &mut Vec<(K, V)>, value: Vec<(K, V)>
+    ) -> Result<(), String> {
         let old = std::mem::replace(field(self), value);
         if let Err(msg) = self.validate() {
             *field(self) = old;
             return Err(msg);
+        }
+        if !old.iter().map(|x| &x.0).eq(field(self).iter().map(|x| &x.0)) {
+            self.structure_version = new_structure_version();
         }
         Ok(())
     }
@@ -156,6 +163,10 @@ impl GenericElement {
 }
 
 impl ElementSpec for GenericElement {
+    fn structure_version(&self) -> u64 {
+        self.structure_version
+    }
+
     fn n_terms(&self) -> usize {
         self.n_terms
     }

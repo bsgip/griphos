@@ -17,6 +17,9 @@ pub struct Line {
     has_shunt: bool,
     /// The branch admittance matrix, specified as ((branch_0, branch_1), y) triples.
     y_const: CooMat<c64>,
+    /// Updated (see [`new_structure_version`]) when the structure changes.
+    #[serde(skip)]
+    structure_version: u64,
 }
 
 crate::impl_type_str_of!(Line);
@@ -36,7 +39,7 @@ impl Line {
     /// let line = Line::new(3, false, y_branch_from_sym_seq(c!(1.0, 1.0), c!(1.0, 1.0), 3).unwrap());
     /// ```
     pub fn new(n_phases: usize, has_shunt: bool, live_y_const: CooMat<c64>) -> Line {
-        Line {n_phases, has_shunt, y_const: live_y_const}
+        Line {n_phases, has_shunt, y_const: live_y_const, structure_version: 0}
     }
 
     /// Creates a new line, with the given z and z0.
@@ -50,7 +53,7 @@ impl Line {
     pub fn new_from_sym_seq(z_plus: c64, z_0: c64, n_phases: usize) -> Result<Line, String> {
         match y_branch_from_sym_seq(z_plus, z_0, n_phases) {
             Ok(y_const) => {
-                Ok(Line{n_phases, has_shunt: false, y_const})
+                Ok(Line {n_phases, has_shunt: false, y_const, structure_version: 0})
             },
             Err(s) => Err(s)
         }
@@ -73,7 +76,8 @@ impl Line {
     ) -> Result<Line, String> {
         let y_series = y_branch_from_sym_seq(z_plus, z_0, n_phases)?;
         let y_shunt = y_shunt_from_sym_seq(c64::new(0.0, b_chg), c64::new(0.0, b0_chg), n_phases)?;
-        Ok(Line {n_phases, has_shunt: true, y_const: y_branch_with_shunt(&y_series, &y_shunt, n_phases)})
+        let y_const = y_branch_with_shunt(&y_series, &y_shunt, n_phases);
+        Ok(Line {n_phases, has_shunt: true, y_const, structure_version: 0})
     }
 
     /// Wraps an existing [`Line`] in an [`Element`].
@@ -118,11 +122,18 @@ impl Line {
             self.y_const = old;
             return Err(msg);
         }
+        if !old.iter().map(|x| x.0).eq(self.y_const.iter().map(|x| x.0)) {
+            self.structure_version = new_structure_version();
+        }
         Ok(())
     }
 }
 
 impl ElementSpec for Line {
+    fn structure_version(&self) -> u64 {
+        self.structure_version
+    }
+
     /// n_phases terminals at the start and n_phases at the end, then a ground terminal if the line has a shunt.
     fn n_terms(&self) -> usize {
         2 * self.n_phases + usize::from(self.has_shunt)
