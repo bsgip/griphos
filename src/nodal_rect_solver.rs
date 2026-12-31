@@ -253,6 +253,11 @@ impl Default for Params {
     }
 }
 
+/// The largest absolute value in `xs`, or 0 if it's empty.
+fn max_abs(xs: &[f64]) -> f64 {
+    xs.iter().fold(0.0, |m, x| m.max(x.abs()))
+}
+
 /// Calls `rhs(ieqn, x)` for each of the `y_const` terms in the KCL residuals, with voltages from `vars`, and
 /// `jac(ieqn, ivar, x)` for each of their Jacobian terms, which don't depend on `vars`.
 fn y_const_terms(
@@ -358,6 +363,11 @@ pub struct NodalRectSolver {
     /// tried, and `Some(None)` if finding it failed.
     no_load_vars: Option<Option<Vec<f64>>>,
 
+    /// For the chord method's fast steps (see [`Self::fast_chord_step`]): the nonzero entries of the nonlinear part
+    /// of the factorised Jacobian `J₀`, `J_nlin = J₀ − J_lin`, as (row, column, value), and the `jac_lin` they were
+    /// found with, since they're only valid while that's unchanged.
+    j_nlin: Option<(Vec<(usize, usize, f64)>, Vec<f64>)>,
+
     /// The KLU factorisation of the Jacobian, kept between iterations and solves while its sparsity pattern is the
     /// same; created when first needed.
     klu: Option<KluFactors>,
@@ -404,6 +414,7 @@ impl NodalRectSolver {
             var_v_base_inv: vec![],
             last_solve_succeeded: false,
             no_load_vars: None,
+            j_nlin: None,
             klu: None,
             values_are_current: true,
             supplied,
@@ -641,6 +652,7 @@ impl NodalRectSolver {
         }).collect();
         self.last_solve_succeeded = false;
         self.no_load_vars = None;
+        self.j_nlin = None;
 
         assert!(idim == ndim);
         assert!(self.node_infos.len() == self.nmod.nm_nodes.len());
@@ -753,9 +765,68 @@ impl NodalRectSolver {
         self.rhs_lin = Some(rhs_lin);
     }
 
+    /// Records `J_nlin = J₀ − J_lin` for fast chord steps, after factorising the Jacobian `J₀` in `jac_csc`.
+    fn capture_j_nlin(&mut self) {
+        if self.jac_lin.is_none() {
+            self.assemble_linear();
+        }
+        let jac_lin = self.jac_lin.as_ref().unwrap();
+        let (indptr, indices, data) = (self.jac_csc.indptr(), self.jac_csc.indices(), self.jac_csc.data());
+        let mut j_nlin = vec![];
+        for j in 0..self.jac_csc.cols() {
+            for k in indptr.outer_inds_sz(j) {
+                let x = data[k] - jac_lin[k];
+                if x != 0.0 {
+                    j_nlin.push((indices[k] as usize, j, x));
+                }
+            }
+        }
+        self.j_nlin = Some((j_nlin, jac_lin.clone()));
+    }
+
+    /// Takes a fast chord step, returning the largest voltage change, in pu. It solves
+    /// `J₀ x' = J_nlin x − rhs_lin − g(x)` for the new variables `x'`, using the kept factorisation of `J₀`, where
+    /// `g(x)` are the residual terms other than the linear ones. That's the same as the chord step
+    /// `x' = x − J₀⁻¹ r(x)`, where `r(x) = J_lin x + rhs_lin + g(x)` are the residuals, but the linear terms `J_lin x`
+    /// cancel, so its cost depends on the number of nonlinear (e.g. load and source) terms rather than the size of the
+    /// network.
+    fn fast_chord_step(&mut self) -> Result<f64, String> {
+        if self.rhs_lin.is_none() {
+            self.assemble_linear();
+        }
+        self.prepare_nonlinear();
+        let rhs_lin = self.rhs_lin.as_ref().unwrap();
+        for (r, l) in self.rhs.iter_mut().zip(rhs_lin) {
+            *r = -*r - l;
+        }
+        let (j_nlin, _) = self.j_nlin.as_ref().unwrap();
+        for &(i, j, x) in j_nlin {
+            self.rhs[i] += x * self.vars[j];
+        }
+        self.klu.as_mut().unwrap().solve_existing(&mut self.rhs)?;
+        let mut dv_max: f64 = 0.0;
+        for ((var, &x_new), v_base_inv) in self.vars.iter_mut().zip(&self.rhs).zip(&self.var_v_base_inv) {
+            dv_max = dv_max.max((x_new - *var).abs() * v_base_inv);
+            *var = x_new;
+        }
+        Ok(dv_max)
+    }
+
     /// Computes the residuals into `rhs` and, if `with_jac` (or if the Jacobian's sparsity pattern hasn't been
     /// established yet), the Jacobian into `jac_csc`.
     fn prepare_for_iter(&mut self, with_jac: bool) {
+        self.prepare_terms(with_jac, true);
+    }
+
+    /// Computes into `rhs` only the residual terms other than the linear (`y_const`) ones, which
+    /// [`Self::fast_chord_step`] needs. The Jacobian's sparsity pattern must already be established.
+    fn prepare_nonlinear(&mut self) {
+        assert!(self.jac_csc.nnz() > 0, "the Jacobian's sparsity pattern isn't established");
+        self.prepare_terms(false, false);
+    }
+
+    /// See [`Self::prepare_for_iter`] and [`Self::prepare_nonlinear`].
+    fn prepare_terms(&mut self, with_jac: bool, with_linear: bool) {
         debug!("prepare_for_iter");
 
         let ndim = self.ndim();
@@ -837,7 +908,7 @@ impl NodalRectSolver {
                 order.push((i, j));
             });
             self.n_lin_adds = order.len();
-        } else {
+        } else if with_linear {
             if self.jac_lin.is_none() || self.rhs_lin.is_none() {
                 self.assemble_linear();
             }
@@ -1420,6 +1491,14 @@ impl NetworkSolver for NodalRectSolver {
         self.values_are_current = false;
         self.jac_lin = None;
         self.rhs_lin = None;
+        if self.j_nlin.is_some() {
+            self.assemble_linear();
+            if self.j_nlin.as_ref().map(|(_, jac_lin)| jac_lin) != self.jac_lin.as_ref() {
+                // The linear part has changed since the factorisation, so fast chord steps can't be used until the
+                // next one.
+                self.j_nlin = None;
+            }
+        }
 
         if !(self.params.warm_start && self.last_solve_succeeded) {
             if self.params.no_load_start && self.no_load_vars.is_none() {
@@ -1441,93 +1520,106 @@ impl NetworkSolver for NodalRectSolver {
                 (var_names, eqn_names)
             });
 
-            let mut prev_residual: Option<f64> = None;
-            // Whether the last step used a fresh Jacobian, and the largest voltage change it made, in pu.
-            let mut last_step: Option<(bool, f64)> = None;
+            // The largest voltage change in the last step, in pu, and whether the next step needs a fresh Jacobian.
+            let mut prev_dv: Option<f64> = None;
+            let mut need_fresh = false;
 
-            // We iterate one past the end so we end up with the final status in place.
+            // Each iteration takes a step, except the last, which only records the final status: either the
+            // convergence check, or exceeding max_iter.
             for i in 0..=self.params.max_iter {
                 info!("Iteration {i}");
 
                 let start_iter = Instant::now();
-
-                // A fresh Jacobian is needed unless we're keeping the factorisation (chord) and there is one.
-                let mut fresh =
-                    self.params.method == Method::Nr || !self.klu.as_ref().is_some_and(|klu| klu.is_factorised());
-                self.prepare_for_iter(fresh);
-                self.debug_node_infos();
-                self.debug_node_src_infos();
-                self.debug_branch_src_infos();
-                self.debug_vars();
-                self.debug_eqns();
-                if let Some((var_names, eqn_names)) = &names {
-                    debug_csmat(&self.jac_csc, Some("J"), Some(eqn_names), Some(var_names));
-                }
-
-                let (i_residual, residual) = self.rhs
-                    .iter().copied().map(f64::abs).enumerate().max_by(|(_, a), (_, b)| a.total_cmp(b)).unwrap();
-                info!("residual = {} @ {}", residual, i_residual);
-                let slow = prev_residual.is_some_and(|r0| residual > self.params.chord_ratio * r0);
-                prev_residual = Some(residual);
-                if let Some(prev_iter_status) = status.iteration_statuses.last_mut() {
-                    prev_iter_status.final_residual = residual;
-                }
                 status.iteration_statuses.push(SolverStatusItem::default());
-                let iter_status = status.iteration_statuses.last_mut().unwrap();
-                iter_status.initial_residual = residual;
-                iter_status.final_residual = residual; // Will get overwritten except for the end sentinel iteration.
 
                 if i == self.params.max_iter {
                     info!("Exceeded max iter");
+                    self.prepare_for_iter(false);
+                    let iter_status = status.iteration_statuses.last_mut().unwrap();
+                    let residual = max_abs(&self.rhs);
+                    (iter_status.initial_residual, iter_status.final_residual) = (residual, residual);
                     iter_status.flags |= SolverStatusFlags::MAX_ITER_EXCEEDED;
                     converged = false;
-                } else if match last_step {
-                    None => residual < self.params.tol,
-                    Some((true, dv)) => residual < self.params.tol && dv < self.params.vtol_nr,
-                    Some((false, dv)) => residual < self.params.tol && dv < self.params.vtol_chord,
-                } {
-                    info!("Converged, with residual = {} vs tolerance {}", residual, self.params.tol);
-                    iter_status.flags |= SolverStatusFlags::SUCCESS;
-                    converged = true;
+                    break;
+                }
+
+                // A fresh Jacobian is needed unless we're keeping the factorisation (chord) and there is one. Chord
+                // steps are fast (see [`Self::fast_chord_step`]) if possible.
+                let factorised = self.klu.as_ref().is_some_and(|klu| klu.is_factorised());
+                let fresh = self.params.method == Method::Nr || !factorised || need_fresh;
+                let fast = !fresh && self.j_nlin.is_some();
+                let mut residual = f64::NAN;
+                let mut linear_solver_time_s = 0.0;
+                let result = if fast {
+                    self.fast_chord_step()
                 } else {
-                    if !fresh && slow {
-                        // The kept factorisation isn't converging well enough: refactorise with a fresh Jacobian.
-                        self.prepare_for_iter(true);
-                        fresh = true;
+                    self.prepare_for_iter(fresh);
+                    self.debug_node_infos();
+                    self.debug_node_src_infos();
+                    self.debug_branch_src_infos();
+                    self.debug_vars();
+                    self.debug_eqns();
+                    if let Some((var_names, eqn_names)) = &names {
+                        debug_csmat(&self.jac_csc, Some("J"), Some(eqn_names), Some(var_names));
                     }
-                    info!("solve_klu");
+                    residual = max_abs(&self.rhs);
+                    info!("residual = {residual}");
                     let start_ls = Instant::now();
                     let klu = match self.klu.as_mut() {
                         Some(klu) => Ok(klu),
                         None => KluFactors::new(&self.jac_csc).map(|klu| self.klu.insert(klu)),
                     };
-                    let solve_klu_result = klu.and_then(|klu| {
+                    let result = klu.and_then(|klu| {
                         if fresh {klu.solve(&mut self.jac_csc, &mut self.rhs)} else {klu.solve_existing(&mut self.rhs)}
                     });
-                    let end_ls = Instant::now();
-                    iter_status.linear_solver_time_s = (end_ls - start_ls).as_secs_f64();
-                    if solve_klu_result.is_err() {
-                        info!("solve_klu failed.");
-                        iter_status.flags |= SolverStatusFlags::FAILURE;
-                        iter_status.flags |= SolverStatusFlags::LINEAR_SOLVER_FAILURE;
+                    linear_solver_time_s = start_ls.elapsed().as_secs_f64();
+                    result.map(|()| {
+                        if fresh && self.params.method == Method::Chord {
+                            self.capture_j_nlin();
+                        }
+                        self.update_vars_after_solve()
+                    })
+                };
+
+                let iter_status = status.iteration_statuses.last_mut().unwrap();
+                (iter_status.initial_residual, iter_status.final_residual) = (residual, f64::NAN);
+                iter_status.linear_solver_time_s = linear_solver_time_s;
+                let dv = match result {
+                    Ok(dv) => dv,
+                    Err(e) => {
+                        info!("solve_klu failed: {e}");
+                        iter_status.flags |= SolverStatusFlags::FAILURE | SolverStatusFlags::LINEAR_SOLVER_FAILURE;
                         break;
-                    } else {
-                        info!("solve_klu succeeded.");
-                        iter_status.flags |= SolverStatusFlags::SUCCESS;
-                        let dv = self.update_vars_after_solve();
-                        info!("largest voltage change = {dv:e} pu (fresh Jacobian: {fresh})");
-                        last_step = Some((fresh, dv));
-                        debug!("Updated vars:");
-                        self.debug_vars();
                     }
+                };
+                iter_status.flags |= SolverStatusFlags::SUCCESS;
+                info!("largest voltage change = {dv:e} pu (fresh Jacobian: {fresh}, fast: {fast})");
+                debug!("Updated vars:");
+                self.debug_vars();
+
+                // If the kept factorisation isn't converging well enough, refactorise with a fresh Jacobian.
+                need_fresh = !fresh && prev_dv.is_some_and(|dv0| dv > self.params.chord_ratio * dv0);
+                prev_dv = Some(dv);
+
+                // If the step was small enough, check the residuals.
+                if dv < if fresh {self.params.vtol_nr} else {self.params.vtol_chord} {
+                    self.prepare_for_iter(false);
+                    let residual = max_abs(&self.rhs);
+                    status.iteration_statuses.last_mut().unwrap().final_residual = residual;
+                    if residual < self.params.tol {
+                        info!("Converged, with residual = {} vs tolerance {}", residual, self.params.tol);
+                        status.iteration_statuses.last_mut().unwrap().total_time_s = start_iter.elapsed().as_secs_f64();
+                        let mut final_status = SolverStatusItem::default();
+                        (final_status.initial_residual, final_status.final_residual) = (residual, residual);
+                        final_status.flags |= SolverStatusFlags::SUCCESS;
+                        status.iteration_statuses.push(final_status);
+                        converged = true;
+                        break;
+                    }
+                    need_fresh |= !fresh;
                 }
 
-                let end_iter = Instant::now();
-                iter_status.total_time_s = (end_iter - start_iter).as_secs_f64();
-
-                if converged {
-                    break;
-                }
+                status.iteration_statuses.last_mut().unwrap().total_time_s = start_iter.elapsed().as_secs_f64();
             }
         }
 
