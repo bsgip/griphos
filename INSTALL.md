@@ -1,6 +1,6 @@
 # Installing griphos
 
-griphos is not yet published on crates.io or PyPI, so it needs to be built from source from this git repository.
+For most users, `cargo add griphos` (Rust) or `pip install griphos` (Python) will be enough. The following instructions are for building griphos from source.
 
 ## Rust users
 
