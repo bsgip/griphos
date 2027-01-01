@@ -15,3 +15,7 @@ The [Rust documentation](https://bsgip.github.io/griphos/griphos/) and [Python d
 
 [![Compile and Test](https://github.com/bsgip/griphos/actions/workflows/ci.yml/badge.svg)](https://github.com/bsgip/griphos/actions/workflows/ci.yml)
 [![Documentation](https://github.com/bsgip/griphos/actions/workflows/docs.yml/badge.svg)](https://github.com/bsgip/griphos/actions/workflows/docs.yml)
+
+## Acknowledgement
+
+If you use this project in your work, please credit [Dan Gordon](https://github.com/dexterurbane) and link to this repository.
