@@ -208,6 +208,54 @@ def test_solver_params():
             gr.solve_network(netw, "nodal_rect", params=bad)
 
 
+
+def test_solve_batch():
+    import numpy as np
+
+    path = f"{TEST_DATA_DIR}/netw-78node3ph-cyc.json"
+    params = {"warm_start": True}
+    netw = gr.parse_ejson_file(path)
+    solvers = gr.solve_network(netw, "nodal_rect", params=params).solvers
+    nominal = {ld.uid: np.array(ld.ld_s_const()) for ld in netw.elements_of_type(gr.Load)}
+    factors = np.array([1.0, 1.3, 0.6, 1.1])
+    series = {uid: np.outer(factors, s) for uid, s in nominal.items()}
+
+    batch = solvers.solve_batch(netw, len(factors), series)
+    assert batch.node_vs.shape == (len(factors), len(batch.nodes))
+    assert batch.branch_vs.shape == batch.branch_is.shape == (len(factors), len(batch.branches))
+    assert all(gr.SolverStatusFlags.SUCCESS in gr.SolverStatusFlags(s.status.flags)
+               for step in batch.statuses for s in step)
+
+    # The same as solving each step in the usual way.
+    netw_ref = gr.parse_ejson_file(path)
+    solvers_ref = None
+    for t, f in enumerate(factors):
+        for uid, s in nominal.items():
+            netw_ref.element(uid).set_ld_s_const(list(s * f))
+        solvers_ref = gr.solve_network(netw_ref, "nodal_rect", solvers_ref, params=params).solvers
+        for k, nd in enumerate(batch.nodes):
+            bus = netw_ref.bus(nd.b)
+            v = bus.vs()[bus.phases().index(nd.p)]
+            assert abs(batch.node_vs[t, k] - v) <= 1e-9 * (1 + abs(v))
+        for k, (e, b) in enumerate(batch.branches):
+            br = netw_ref.element(e).branches()[b]
+            assert abs(batch.branch_vs[t, k] - br.v) <= 1e-9 * (1 + abs(br.v))
+            assert abs(batch.branch_is[t, k] - br.i) <= 1e-9 * (1 + abs(br.i))
+
+    # Chosen outputs, flattened series given as lists, and invalid batches.
+    sub = solvers.solve_batch(netw, 2, {uid: list(s[:2].ravel()) for uid, s in series.items()},
+                              nodes=batch.nodes[:3], branches=[batch.branches[0]])
+    assert sub.node_vs.shape == (2, 3) and sub.branch_is.shape == (2, 1)
+    assert np.allclose(sub.node_vs, batch.node_vs[:2, :3])
+    with pytest.raises(ValueError):
+        solvers.solve_batch(netw, 3, series)
+    with pytest.raises(ValueError):
+        solvers.solve_batch(netw, 1, {"nope": [1j]})
+
+    # The solvers can still be used as usual.
+    result = gr.solve_network(netw, "nodal_rect", solvers, params=params)
+    assert gr.SolverStatusFlags.SUCCESS in gr.SolverStatusFlags(result.statuses[0].status.flags)
+
 def test_generic_element_setters():
     import pytest
 

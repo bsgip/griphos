@@ -13,7 +13,10 @@ use crate::klu::KluFactors;
 use crate::network::*;
 use crate::network_model::*;
 use crate::network_solvers::debug_csmat;
-use crate::{NetworkSolver, SolverPlugin, SolverStatus, SolverStatusFlags, SolverStatusItem};
+use crate::{
+    BatchResult, BatchSpec, BranchId, NetworkSolver, SolverError, SolverPlugin, SolverStatus, SolverStatusFlags,
+    SolverStatusItem,
+};
 
 fn name_maybe_idx(idx: Option<usize>) -> String {
     match idx {Some(i) => format!("{i}"), None => "*".to_string()}
@@ -1238,6 +1241,53 @@ impl NodalRectSolver {
         ]
     }
 
+    /// The current in model branch `m`, as [`Self::propagate_to_model`] finds for every branch, given the rows of
+    /// `y_const` in `y_csr` and the model's slack node for each slack source branch in `sl_nodes`.
+    fn i_br(&self, m: usize, y_csr: &CsMat<c64>, sl_nodes: &HashMap<usize, usize>) -> c64 {
+        if let Some(&i_nd) = sl_nodes.get(&m) {
+            // As in propagate_to_model: the current drawn is the mismatch of the currents from the node's branches.
+            let mut tot_i_in = C_ZERO;
+            for edge in self.nmod.structure_graph.edges(NodeIndex::new(i_nd)) {
+                let m_e = edge.id().index();
+                let sgn = if i_nd == self.nmod.nm_branches[m_e].nd_0_idx {-1.0} else {1.0};
+                tot_i_in += sgn * self.i_br_excl_slack(m_e, y_csr);
+            }
+            let sgn = if i_nd == self.nmod.nm_branches[m].nd_0_idx {1.0} else {-1.0};
+            self.i_br_excl_slack(m, y_csr) + sgn * tot_i_in
+        } else {
+            self.i_br_excl_slack(m, y_csr)
+        }
+    }
+
+    /// The current in model branch `m`, excluding any from a slack node source: see [`Self::i_br`].
+    fn i_br_excl_slack(&self, m: usize, y_csr: &CsMat<c64>) -> c64 {
+        let mut i = C_ZERO;
+        if let Some(row) = y_csr.outer_view(m) {
+            for (n, &y_mn) in row.iter() {
+                i += y_mn * self.v_br(n);
+            }
+        }
+        if let Some(&i_m) = self.nmod.i_const.get(m) {
+            let v_m = self.v_br(m);
+            i += i_m.conj() * v_m / v_m.norm();
+        }
+        if let Some(&s_m) = self.nmod.s_const.get(m) {
+            i += s_m.conj() / self.v_br(m).conj();
+        }
+        if let Some(bsi) = self.branch_src_infos.get(&m) {
+            if let Vc::Var {i: ivar_ps} = bsi.ps {
+                i -= self.vars[ivar_ps] / self.v_br(m).conj();
+            }
+            if let Vc::Var {i: ivar_qs} = bsi.qs {
+                i += c!(0.0, self.vars[ivar_qs]) / self.v_br(m).conj();
+            }
+        }
+        for nsi in self.pv_node_src_infos.values().filter(|nsi| nsi.m_br == m) {
+            i -= c!(0.0, self.vars[nsi.ivar_qs]) / self.v_br(m).conj();
+        }
+        i
+    }
+
     fn propagate_to_model(&mut self) {
         for (nd, nd_info) in self.nmod.nm_nodes.iter_mut().zip(self.node_infos.iter()) {
             nd.v = Some(c!(nd_info.vr.val(&self.vars), nd_info.vi.val(&self.vars)))
@@ -1290,7 +1340,7 @@ impl NodalRectSolver {
         // Current from PV nodes.
         for nsi in self.pv_node_src_infos.values() {
             let br = &mut self.nmod.nm_branches[nsi.m_br];
-            let br_v_conj = br.i_01.as_ref().expect("invariant violated for branch voltage").conj();
+            let br_v_conj = br.v_01.as_ref().expect("invariant violated for branch voltage").conj();
             let br_i = br.i_01.as_mut().expect("invariant violated for branch current");
             let qs = self.vars[nsi.ivar_qs];
             *br_i -= c!(0.0, qs) / br_v_conj;
@@ -1481,9 +1531,87 @@ impl NetworkSolver for NodalRectSolver {
         }
 
         let start = Instant::now();
+        self.refresh_values(netw);
+        let mut status = self.solve_values();
+        if status.status.flags.contains(SolverStatusFlags::SUCCESS) {
+            self.propagate_to_model();
+        }
+        status.status.total_time_s = start.elapsed().as_secs_f64();
+        status
+    }
 
-        let mut status = SolverStatus::default();
+    fn propagate_to_network(&self, netw: &mut Network) {
+        self.nmod.propagate_to_network(netw);
+    }
 
+    fn solve_batch(
+        &mut self, netw: &Network, spec: &BatchSpec, result: &mut BatchResult,
+    ) -> Result<Vec<SolverStatus>, SolverError> {
+        // The outputs in this island, as (output index, model node or branch index).
+        let nodes: Vec<(usize, usize)> = result.nodes.iter().enumerate()
+            .filter_map(|(k, nd_id)| self.nmod.nd_id_to_nd_idx.get(nd_id).map(|&i| (k, i)))
+            .collect();
+        let branches: Vec<(usize, usize)> = result.branches.iter().enumerate()
+            .filter_map(|(k, br_id)| self.nmod.eb_to_br_idx.get(br_id).map(|&m| (k, m)))
+            .collect();
+        let (n_nodes, n_branches) = (result.nodes.len(), result.branches.len());
+
+        if !self.supplied {
+            // De-energised: the outputs stay zero.
+            let mut status = SolverStatus::default();
+            status.status.flags = SolverStatusFlags::SUCCESS | SolverStatusFlags::UNSUPPLIED;
+            return Ok(vec![status; spec.n_steps]);
+        }
+
+        // The series values in this island, as (series index, entries per step, entry index, model branch index).
+        let mut entries = vec![];
+        for (i_series, series) in spec.series.iter().enumerate() {
+            let s_const = netw.element(&series.uid).expect("validated").borrow().s_const();
+            for (i_entry, &(b, _)) in s_const.iter().enumerate() {
+                let br_id = BranchId {e: series.uid.clone(), b};
+                if let Some(&m) = self.nmod.eb_to_br_idx.get(&br_id) {
+                    entries.push((i_series, s_const.len(), i_entry, m));
+                }
+            }
+        }
+
+        self.refresh_values(netw);
+        let y_csr = self.nmod.y_const.to_csr();
+        let sl_nodes: HashMap<usize, usize> =
+            self.sl_node_src_infos.iter().map(|(&i_nd, nsi)| (nsi.m_br, i_nd)).collect();
+
+        let mut statuses = Vec::with_capacity(spec.n_steps);
+        for t in 0..spec.n_steps {
+            for &(i_series, n_entries, i_entry, m) in &entries {
+                *self.nmod.s_const.get_mut(m).expect("constant power entry") =
+                    spec.series[i_series].s[t * n_entries + i_entry];
+            }
+            let start = Instant::now();
+            let mut status = self.solve_values();
+            let ok = status.status.flags.contains(SolverStatusFlags::SUCCESS);
+            let nan = c64::new(f64::NAN, f64::NAN);
+            for &(k, i_nd) in &nodes {
+                let nd_info = &self.node_infos[i_nd];
+                result.node_vs[t * n_nodes + k] =
+                    if ok {c!(nd_info.vr.val(&self.vars), nd_info.vi.val(&self.vars))} else {nan};
+            }
+            for &(k, m) in &branches {
+                (result.branch_vs[t * n_branches + k], result.branch_is[t * n_branches + k]) =
+                    if ok {(self.v_br(m), self.i_br(m, &y_csr, &sl_nodes))} else {(nan, nan)};
+            }
+            status.status.total_time_s = start.elapsed().as_secs_f64();
+            statuses.push(status);
+        }
+
+        // The next solve updates the values from the network again.
+        self.values_are_current = false;
+        Ok(statuses)
+    }
+}
+
+impl NodalRectSolver {
+    /// Updates the model's values from the network (unless they're current), and resets what depends on them.
+    fn refresh_values(&mut self, netw: &Network) {
         if !self.values_are_current {
             self.nmod.update_values(netw);
             self.update_setpoints();
@@ -1499,6 +1627,12 @@ impl NetworkSolver for NodalRectSolver {
                 self.j_nlin = None;
             }
         }
+    }
+
+    /// Solves with the model's current values, from the starting point that the parameters choose, returning the
+    /// status.
+    fn solve_values(&mut self) -> SolverStatus {
+        let mut status = SolverStatus::default();
 
         if !(self.params.warm_start && self.last_solve_succeeded) {
             if self.params.no_load_start && self.no_load_vars.is_none() {
@@ -1637,17 +1771,8 @@ impl NetworkSolver for NodalRectSolver {
         info!("iteration_residuals = {:?}", iteration_residuals);
         debug!("Final vars:");
         self.debug_vars();
-        if converged {
-            self.propagate_to_model();
-        }
         self.last_solve_succeeded = converged;
-        let end = Instant::now();
-        status.status.total_time_s = (end - start).as_secs_f64();
         status
-    }
-
-    fn propagate_to_network(&self, netw: &mut Network) {
-        self.nmod.propagate_to_network(netw);
     }
 }
 

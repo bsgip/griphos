@@ -44,7 +44,7 @@ mod griphos {
         nd_id, Branch, BranchId, Bus, Element, Network, NodeId, Phase, SwitchState,
     };
     #[pymodule_export] use super::network_solvers::{
-        SolveNetworkResult, SolverStatus, SolverStatusItem, NetworkSolvers, solve_network,
+        BatchResult, SolveNetworkResult, SolverStatus, SolverStatusItem, NetworkSolvers, solve_network,
     };
     #[pymodule_export] use super::source::{
         Source, SourceControl

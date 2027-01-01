@@ -9,7 +9,8 @@ use log::{debug, info};
 use sprs::{CsMat, CsMatBase, CsVecBase};
 
 use crate::foundation::PrettyPrint;
-use crate::network::{Network};
+use crate::foundation::c64;
+use crate::network::{BranchId, Network, NodeId};
 use crate::network_model::{NetworkModel, NetworkModels};
 
 bitflags! {
@@ -191,6 +192,58 @@ pub trait NetworkSolver: Any {
     fn solve(&mut self, netw: &Network) -> SolverStatus;
     /// Propagates the solution to the network after solving.
     fn propagate_to_network(&self, netw: &mut Network);
+
+    /// Solves the steps of a batch for this solver's island (see [`NetworkSolvers::solve_batch`], which validates
+    /// `spec`), writing the outputs for the island's nodes and branches, in `result.nodes` and `result.branches`, into
+    /// `result`, and returning a status for each step. By default, batches aren't supported.
+    fn solve_batch(
+        &mut self, netw: &Network, spec: &BatchSpec, result: &mut BatchResult,
+    ) -> Result<Vec<SolverStatus>, SolverError> {
+        let _ = (netw, spec, result);
+        Err(SolverError::Unsupported("batch solves".to_string()))
+    }
+}
+
+/// The constant power components of an element at each step of a batch: see [`NetworkSolvers::solve_batch`].
+#[derive(Clone, Debug)]
+pub struct ElementSeries {
+    /// The element's uid.
+    pub uid: String,
+    /// The element's constant power components at each step, in MW, step by step: `n_steps × n_entries` values,
+    /// where the entries are those of the element's `s_const()`, in order (for a load, one per branch).
+    pub s: Vec<c64>,
+}
+
+/// A batch solve: see [`NetworkSolvers::solve_batch`].
+#[derive(Clone, Debug, Default)]
+pub struct BatchSpec {
+    /// The number of steps.
+    pub n_steps: usize,
+    /// The elements whose constant power components change, with their values at each step.
+    pub series: Vec<ElementSeries>,
+    /// The bus nodes whose voltages are output, or `None` for all of them, in the network's order.
+    pub nodes: Option<Vec<NodeId>>,
+    /// The element branches whose voltages and currents are output, or `None` for all of the branches in effect
+    /// (which excludes those of elements that aren't live), in the network's order.
+    pub branches: Option<Vec<BranchId>>,
+}
+
+/// The results of a batch solve: see [`NetworkSolvers::solve_batch`]. The outputs are given step by step, in the
+/// order of `nodes` and `branches`, and are NaN for steps at which their island's solve failed.
+#[derive(Clone, Debug, Default)]
+pub struct BatchResult {
+    /// The output nodes.
+    pub nodes: Vec<NodeId>,
+    /// The output branches.
+    pub branches: Vec<BranchId>,
+    /// For each step, the solve statuses, per island, in the same order as [`NetworkSolvers::solvers`].
+    pub statuses: Vec<Vec<SolverStatus>>,
+    /// The voltages of the output nodes, in kV: `n_steps × nodes.len()` values.
+    pub node_vs: Vec<c64>,
+    /// The voltages of the output branches, in kV: `n_steps × branches.len()` values.
+    pub branch_vs: Vec<c64>,
+    /// The currents of the output branches, in kA: `n_steps × branches.len()` values.
+    pub branch_is: Vec<c64>,
 }
 
 impl dyn NetworkSolver {
@@ -234,6 +287,10 @@ pub enum SolverError {
     UnknownSolver(String),
     /// The solver's parameters are invalid.
     InvalidParams(String),
+    /// The solver doesn't support something, e.g. batch solves.
+    Unsupported(String),
+    /// A batch solve's specification is invalid: see [`NetworkSolvers::solve_batch`].
+    InvalidBatch(String),
 }
 
 impl fmt::Display for SolverError {
@@ -249,6 +306,8 @@ impl fmt::Display for SolverError {
                 }
             }
             SolverError::InvalidParams(msg) => write!(f, "invalid solver parameters: {msg}"),
+            SolverError::Unsupported(what) => write!(f, "the solver doesn't support {what}"),
+            SolverError::InvalidBatch(msg) => write!(f, "invalid batch: {msg}"),
         }
     }
 }
@@ -291,6 +350,74 @@ impl NetworkSolvers {
     /// The [`Network::structure_hash`] of the network the solvers were created from.
     pub fn structure_hash(&self) -> u64 {
         self.structure_hash
+    }
+
+    /// Solves a batch of steps, in which only the constant power components of some elements change, as given in
+    /// `spec`, and returns the voltages of the chosen nodes and the voltages and currents of the chosen branches at
+    /// each step, without changing the network. It's much faster than solving the network at each step, since
+    /// nothing is read from or written to the network between steps.
+    ///
+    /// `netw` must have the same structure as the network the solvers were created from, and its values, other than
+    /// the constant power components in `spec`, apply at every step. The solvers' parameters apply as usual, e.g.
+    /// with `warm_start`, each step starts from the previous one's solution. Afterwards, the solvers can be reused as
+    /// usual, e.g. by [`solve_network`].
+    pub fn solve_batch(&mut self, netw: &Network, spec: &BatchSpec) -> Result<BatchResult, SolverError> {
+        let invalid = |msg: String| Err(SolverError::InvalidBatch(msg));
+        if netw.structure_hash() != self.structure_hash {
+            return invalid("the network's structure has changed since the solvers were created".to_string());
+        }
+        for series in &spec.series {
+            let Some(elem) = netw.element(&series.uid) else {
+                return invalid(format!("no element {}", series.uid));
+            };
+            let n_entries = elem.borrow().s_const().len();
+            if series.s.len() != spec.n_steps * n_entries {
+                return invalid(format!(
+                    "element {}: expected {} constant power values ({} steps of {n_entries}), not {}",
+                    series.uid, spec.n_steps * n_entries, spec.n_steps, series.s.len()
+                ));
+            }
+        }
+        for nd in spec.nodes.iter().flatten() {
+            if !netw.bus(&nd.b).is_some_and(|b| b.borrow().node(nd.p).is_some()) {
+                return invalid(format!("no node {nd}"));
+            }
+        }
+        for br in spec.branches.iter().flatten() {
+            if !netw.element(&br.e).is_some_and(|e| br.b < e.borrow().live_n_branches()) {
+                return invalid(format!("no branch {} of element {}", br.b, br.e));
+            }
+        }
+        let nodes = spec.nodes.clone().unwrap_or_else(|| {
+            netw.buses().flat_map(|b| {
+                let b = b.borrow();
+                b.nodes().map(|nd| NodeId {b: b.uid().to_string(), p: nd.phase()}).collect::<Vec<_>>()
+            }).collect()
+        });
+        let branches = spec.branches.clone().unwrap_or_else(|| {
+            netw.elements().flat_map(|e| {
+                let e = e.borrow();
+                (0..e.n_branches()).map(|b| BranchId {e: e.uid().to_string(), b}).collect::<Vec<_>>()
+            }).collect()
+        });
+
+        // Outputs not in any island's model, e.g. the branches of elements that aren't live, stay zero.
+        let n = spec.n_steps;
+        let mut result = BatchResult {
+            statuses: (0..n).map(|_| Vec::with_capacity(self.solvers.len())).collect(),
+            node_vs: vec![c64::new(0.0, 0.0); n * nodes.len()],
+            branch_vs: vec![c64::new(0.0, 0.0); n * branches.len()],
+            branch_is: vec![c64::new(0.0, 0.0); n * branches.len()],
+            nodes,
+            branches,
+        };
+        for solver in self.solvers.iter_mut() {
+            let statuses = solver.solve_batch(netw, spec, &mut result)?;
+            for (step_statuses, status) in result.statuses.iter_mut().zip(statuses) {
+                step_statuses.push(status);
+            }
+        }
+        Ok(result)
     }
 
     /// The solvers, one per island.

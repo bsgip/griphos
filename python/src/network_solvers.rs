@@ -1,11 +1,14 @@
 use ::griphos as gr;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use numpy::{Complex64, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArrayDyn};
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3_stub_gen::derive::gen_stub_pymethods;
+use std::collections::HashMap;
 use pyo3::Borrowed;
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction};
 
-use crate::network::Network;
+use crate::network::{Network, NodeId};
 
 /// The solver status for a single iteration or the result of all iterations.
 #[gen_stub_pyclass]
@@ -58,8 +61,9 @@ impl From<&gr::SolverStatus> for SolverStatus {
 
 /// The solvers for a network, one per island, as returned by `solve_network` for reuse in later calls.
 ///
-/// Opaque: pass it back into `solve_network` to reuse the solvers. Each `NetworkSolvers` can only be passed in once,
-/// after which the solvers that were actually used are available from the new `SolveNetworkResult`.
+/// Pass it back into `solve_network` to reuse the solvers, or use it for batch solves (`solve_batch`). Each
+/// `NetworkSolvers` can only be passed into `solve_network` once, after which the solvers that were actually used are
+/// available from the new `SolveNetworkResult`.
 #[gen_stub_pyclass]
 #[pyclass(module = "griphos", unsendable)]
 pub struct NetworkSolvers(pub Option<gr::NetworkSolvers>);
@@ -75,6 +79,94 @@ impl<'a, 'py> FromPyObject<'a, 'py> for NetworkSolvers {
             .take()
             .ok_or_else(|| PyValueError::new_err("these solvers have already been consumed"))?;
         Ok(NetworkSolvers(Some(inner)))
+    }
+}
+
+/// The results of a batch solve: see `NetworkSolvers.solve_batch`.
+///
+/// The outputs are complex arrays with a row for each step, and a column for each output node or branch, and are NaN
+/// at steps at which their island's solve failed.
+#[gen_stub_pyclass]
+#[pyclass(module = "griphos", get_all, frozen)]
+pub struct BatchResult {
+    /// The output nodes, in the order of the columns of `node_vs`.
+    pub nodes: Vec<NodeId>,
+    /// The output branches, as (element uid, branch index), in the order of the columns of `branch_vs` and
+    /// `branch_is`.
+    pub branches: Vec<(String, usize)>,
+    /// For each step, the solve status of each island.
+    pub statuses: Vec<Vec<SolverStatus>>,
+    /// The voltages of the output nodes, in kV, with shape (n_steps, len(nodes)).
+    pub node_vs: Py<PyArray2<Complex64>>,
+    /// The voltages of the output branches, in kV, with shape (n_steps, len(branches)).
+    pub branch_vs: Py<PyArray2<Complex64>>,
+    /// The currents of the output branches, in kA, with shape (n_steps, len(branches)).
+    pub branch_is: Py<PyArray2<Complex64>>,
+}
+
+#[gen_stub_pymethods]
+#[pymethods]
+impl NetworkSolvers {
+    /// Solves a batch of steps, in which only the constant power components of some elements change, and returns the
+    /// voltages of the chosen nodes and the voltages and currents of the chosen branches at each step, without
+    /// changing the network. It's much faster than solving the network at each step.
+    ///
+    /// The network must have the same structure as when these solvers were created, and its values, other than the
+    /// constant power components in `series`, apply at every step. The solver parameters apply as usual, e.g. with
+    /// `warm_start`, each step starts from the previous one's solution. Afterwards, the solvers can still be passed to
+    /// `solve_network`.
+    ///
+    /// Args:
+    ///     netw: The network.
+    ///     n_steps: The number of steps.
+    ///     series: For each element whose constant power components change, keyed by uid, its components at each
+    ///         step, in MW: a complex array-like with shape (n_steps, n_entries), or flattened, where the entries are
+    ///         those of the element's `s_const()` (for a load, one per branch).
+    ///     nodes: The nodes whose voltages are output, or None for all of them.
+    ///     branches: The branches whose voltages and currents are output, as (element uid, branch index), or None for
+    ///         all of those in effect.
+    #[pyo3(signature = (netw, n_steps, series, nodes=None, branches=None))]
+    fn solve_batch(
+        &mut self,
+        py: Python,
+        netw: &Network,
+        n_steps: usize,
+        series: HashMap<String, Bound<'_, PyAny>>,
+        nodes: Option<Vec<NodeId>>,
+        branches: Option<Vec<(String, usize)>>,
+    ) -> PyResult<BatchResult> {
+        let solvers = self.0.as_mut().ok_or_else(|| PyValueError::new_err("these solvers have already been consumed"))?;
+        let np = py.import("numpy")?;
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("dtype", np.getattr("complex128")?)?;
+        let series = series
+            .into_iter()
+            .map(|(uid, values)| {
+                let values = np.call_method("asarray", (values,), Some(&kwargs))?;
+                let values: PyReadonlyArrayDyn<Complex64> = values.extract()?;
+                Ok(gr::ElementSeries {uid, s: values.as_array().iter().copied().collect()})
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        let spec = gr::BatchSpec {
+            n_steps,
+            series,
+            nodes: nodes.map(|nds| nds.into_iter().map(Into::into).collect()),
+            branches: branches.map(|brs| brs.into_iter().map(|(e, b)| gr::BranchId {e, b}).collect()),
+        };
+        let result = solvers.solve_batch(&netw.inner.borrow(), &spec).map_err(solver_error_to_pyerr)?;
+
+        let array = |values: Vec<gr::c64>, n_cols: usize| -> PyResult<Py<PyArray2<Complex64>>> {
+            Ok(PyArray1::from_vec(py, values).reshape([n_steps, n_cols])?.unbind())
+        };
+        let (n_nodes, n_branches) = (result.nodes.len(), result.branches.len());
+        Ok(BatchResult {
+            node_vs: array(result.node_vs, n_nodes)?,
+            branch_vs: array(result.branch_vs, n_branches)?,
+            branch_is: array(result.branch_is, n_branches)?,
+            nodes: result.nodes.iter().map(Into::into).collect(),
+            branches: result.branches.into_iter().map(|br| (br.e, br.b)).collect(),
+            statuses: result.statuses.iter().map(|st| st.iter().map(SolverStatus::from).collect()).collect(),
+        })
     }
 }
 

@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import builtins
 import enum
+import numpy
+import numpy.typing
 import typing
 from .utils import parse_ejson_file as parse_ejson_file
 __all__ = [
+    "BatchResult",
     "Branch",
     "BranchId",
     "Bus",
@@ -52,6 +55,46 @@ __all__ = [
     "solve_network",
     "typical_tx_z_series",
 ]
+
+@typing.final
+class BatchResult:
+    r"""
+    The results of a batch solve: see `NetworkSolvers.solve_batch`.
+    
+    The outputs are complex arrays with a row for each step, and a column for each output node or branch, and are NaN
+    at steps at which their island's solve failed.
+    """
+    @property
+    def nodes(self) -> builtins.list[NodeId]:
+        r"""
+        The output nodes, in the order of the columns of `node_vs`.
+        """
+    @property
+    def branches(self) -> builtins.list[tuple[builtins.str, builtins.int]]:
+        r"""
+        The output branches, as (element uid, branch index), in the order of the columns of `branch_vs` and
+        `branch_is`.
+        """
+    @property
+    def statuses(self) -> builtins.list[builtins.list[SolverStatus]]:
+        r"""
+        For each step, the solve status of each island.
+        """
+    @property
+    def node_vs(self) -> numpy.typing.NDArray[numpy.complex128]:
+        r"""
+        The voltages of the output nodes, in kV, with shape (n_steps, len(nodes)).
+        """
+    @property
+    def branch_vs(self) -> numpy.typing.NDArray[numpy.complex128]:
+        r"""
+        The voltages of the output branches, in kV, with shape (n_steps, len(branches)).
+        """
+    @property
+    def branch_is(self) -> numpy.typing.NDArray[numpy.complex128]:
+        r"""
+        The currents of the output branches, in kA, with shape (n_steps, len(branches)).
+        """
 
 @typing.final
 class Branch:
@@ -574,10 +617,31 @@ class NetworkSolvers:
     r"""
     The solvers for a network, one per island, as returned by `solve_network` for reuse in later calls.
     
-    Opaque: pass it back into `solve_network` to reuse the solvers. Each `NetworkSolvers` can only be passed in once,
-    after which the solvers that were actually used are available from the new `SolveNetworkResult`.
+    Pass it back into `solve_network` to reuse the solvers, or use it for batch solves (`solve_batch`). Each
+    `NetworkSolvers` can only be passed into `solve_network` once, after which the solvers that were actually used are
+    available from the new `SolveNetworkResult`.
     """
-    ...
+    def solve_batch(self, netw: Network, n_steps: builtins.int, series: typing.Mapping[builtins.str, typing.Any], nodes: typing.Optional[typing.Sequence[NodeId]] = None, branches: typing.Optional[typing.Sequence[tuple[builtins.str, builtins.int]]] = None) -> BatchResult:
+        r"""
+        Solves a batch of steps, in which only the constant power components of some elements change, and returns the
+        voltages of the chosen nodes and the voltages and currents of the chosen branches at each step, without
+        changing the network. It's much faster than solving the network at each step.
+        
+        The network must have the same structure as when these solvers were created, and its values, other than the
+        constant power components in `series`, apply at every step. The solver parameters apply as usual, e.g. with
+        `warm_start`, each step starts from the previous one's solution. Afterwards, the solvers can still be passed to
+        `solve_network`.
+        
+        Args:
+            netw: The network.
+            n_steps: The number of steps.
+            series: For each element whose constant power components change, keyed by uid, its components at each
+                step, in MW: a complex array-like with shape (n_steps, n_entries), or flattened, where the entries are
+                those of the element's `s_const()` (for a load, one per branch).
+            nodes: The nodes whose voltages are output, or None for all of them.
+            branches: The branches whose voltages and currents are output, as (element uid, branch index), or None for
+                all of those in effect.
+        """
 
 @typing.final
 class NodeId:

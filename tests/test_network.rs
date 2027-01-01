@@ -233,6 +233,108 @@ mod tests {
         assert_ne!(ptrs(&solvers), ptrs_nr);
     }
 
+    // A batch gives the same results as solving each step in the usual way, and leaves the network unchanged.
+    #[test]
+    fn test_solve_batch() {
+        let factors = [1.0, 1.3, 0.6, 1.1, 0.9];
+        for (filename, warm) in [
+            ("netw-i3l3s3.json", false), ("netw-txdyn11.json", true), ("netw-78node3ph-cyc.json", true),
+        ] {
+            let params = serde_json::json!({"warm_start": warm});
+            let mut netw = test_netw_ejson(filename);
+            let loads: Vec<(String, Vec<c64>)> = netw.elements_of_type::<Load>()
+                .map(|ld| (ld.borrow().uid().to_string(), ld.borrow().ld_s_const().unwrap().to_vec()))
+                .collect();
+            // Each load varies differently.
+            let s_at = |t: usize, i_ld: usize, s: c64| s * factors[(t + i_ld) % factors.len()];
+
+            let nodes: Vec<NodeId> = netw.buses()
+                .flat_map(|b| {
+                    let b = b.borrow();
+                    b.nodes().map(|nd| nd_id!(b.uid(), nd.phase())).collect::<Vec<_>>()
+                })
+                .collect();
+            let branches: Vec<BranchId> = netw.elements()
+                .flat_map(|e| {
+                    let e = e.borrow();
+                    (0..e.n_branches()).map(|b| BranchId {e: e.uid().to_string(), b}).collect::<Vec<_>>()
+                })
+                .collect();
+            let spec = BatchSpec {
+                n_steps: factors.len(),
+                series: loads.iter().enumerate().map(|(i_ld, (uid, s))| ElementSeries {
+                    uid: uid.clone(),
+                    s: (0..factors.len()).flat_map(|t| s.iter().map(move |&s| s_at(t, i_ld, s))).collect(),
+                }).collect(),
+                // All nodes and branches, either implicitly or explicitly.
+                nodes: if warm {None} else {Some(nodes.clone())},
+                branches: if warm {None} else {Some(branches.clone())},
+            };
+
+            let SolveNetworkResult {solvers, ..} = solve_network(&mut netw, "nodal_rect", None, Some(&params)).unwrap();
+            let mut solvers = solvers;
+            let vs_before: Vec<c64> = netw.buses().flat_map(|b| b.borrow().vs().collect::<Vec<_>>()).collect();
+            let result = solvers.solve_batch(&netw, &spec).unwrap();
+            assert_eq!(result.nodes, nodes);
+            assert_eq!(result.branches, branches);
+
+            // The network is unchanged.
+            let vs_after: Vec<c64> = netw.buses().flat_map(|b| b.borrow().vs().collect::<Vec<_>>()).collect();
+            assert_eq!(vs_before, vs_after);
+            for (uid, s) in &loads {
+                let ld = netw.element(uid).unwrap().downcast::<Load>().unwrap();
+                assert_eq!(ld.borrow().ld_s_const().unwrap(), s.as_slice());
+            }
+
+            // The same steps, solved in the usual way.
+            let mut netw_ref = test_netw_ejson(filename);
+            let mut solvers_ref = None;
+            for t in 0..factors.len() {
+                for (i_ld, (uid, s)) in loads.iter().enumerate() {
+                    let ld = netw_ref.element(uid).unwrap().downcast::<Load>().unwrap();
+                    for (dst, &s) in ld.borrow_mut().ld_s_const_mut().unwrap().iter_mut().zip(s) {
+                        *dst = s_at(t, i_ld, s);
+                    }
+                }
+                let r = solve_network(&mut netw_ref, "nodal_rect", solvers_ref.take(), Some(&params)).unwrap();
+                assert!(result.statuses[t].iter().all(|s| s.status.flags.contains(SolverStatusFlags::SUCCESS)));
+                solvers_ref = Some(r.solvers);
+
+                let close = |a: c64, b: c64, what: String| {
+                    assert!((a - b).norm() <= 1e-9 * (1.0 + b.norm()), "{filename} step {t} {what}: {a} != {b}");
+                };
+                for (k, nd) in nodes.iter().enumerate() {
+                    let v = netw_ref.bus(&nd.b).unwrap().borrow().node(nd.p).unwrap().v();
+                    close(result.node_vs[t * nodes.len() + k], v, format!("node {nd}"));
+                }
+                for (k, br) in branches.iter().enumerate() {
+                    let e = netw_ref.element(&br.e).unwrap();
+                    let e = e.borrow();
+                    let b = e.branch(br.b).unwrap();
+                    close(result.branch_vs[t * branches.len() + k], b.v(), format!("branch {} {} v", br.e, br.b));
+                    close(result.branch_is[t * branches.len() + k], b.i(), format!("branch {} {} i", br.e, br.b));
+                }
+            }
+
+            // The solvers can still be used as usual.
+            let r = solve_network(&mut netw, "nodal_rect", Some(solvers), Some(&params)).unwrap();
+            assert!(r.statuses.iter().all(|s| s.status.flags.contains(SolverStatusFlags::SUCCESS)));
+            let mut solvers = r.solvers;
+
+            // Invalid batches.
+            for bad in [
+                BatchSpec {
+                    n_steps: 2, series: vec![ElementSeries {uid: loads[0].0.clone(), s: vec![]}], ..spec.clone()
+                },
+                BatchSpec {series: vec![ElementSeries {uid: "nope".to_string(), s: vec![]}], ..spec.clone()},
+                BatchSpec {nodes: Some(vec![nd_id!("nope", Phase::A)]), ..spec.clone()},
+                BatchSpec {branches: Some(vec![BranchId {e: loads[0].0.clone(), b: 99}]), ..spec.clone()},
+            ] {
+                assert!(matches!(solvers.solve_batch(&netw, &bad), Err(SolverError::InvalidBatch(_))));
+            }
+        }
+    }
+
     fn bus_vs_of(netw: &Network, bus_uid: &str) -> Vec<c64> {
         netw.bus(bus_uid).unwrap().borrow().vs().collect()
     }
