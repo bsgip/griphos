@@ -1109,6 +1109,13 @@ class Phase(enum.Enum):
     C3 = ...
     N3 = ...
 
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        The variant's name, as a string.
+        """
+    def __str__(self) -> builtins.str: ...
+
 @typing.final
 class SwitchState(enum.Enum):
     r"""
@@ -1117,6 +1124,13 @@ class SwitchState(enum.Enum):
     NoSwitch = ...
     Closed = ...
     Open = ...
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        The variant's name, as a string.
+        """
+    def __str__(self) -> builtins.str: ...
 
 def nd_id(b: builtins.str, p: Phase) -> NodeId:
     r"""

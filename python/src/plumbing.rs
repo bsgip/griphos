@@ -58,10 +58,26 @@ macro_rules! py_enum {
     ) => {
         $(#[$meta])*
         #[pyo3_stub_gen::derive::gen_stub_pyclass_enum]
-        #[pyclass(module = "griphos", eq, eq_int, from_py_object)]
-        #[derive(Clone, Copy, PartialEq, Hash)]
+        #[pyclass(module = "griphos", eq, eq_int, frozen, hash, from_py_object)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
         pub enum $py_name {
             $( $(#[$vmeta])* $variant, )*
+        }
+
+        #[pyo3_stub_gen::derive::gen_stub_pymethods]
+        #[pymethods]
+        impl $py_name {
+            /// The variant's name, as a string.
+            #[getter]
+            fn name(&self) -> &'static str {
+                match self {
+                    $($py_name::$variant => stringify!($variant),)*
+                }
+            }
+
+            fn __str__(&self) -> &'static str {
+                self.name()
+            }
         }
 
         impl From<&$rust_ty> for $py_name {
