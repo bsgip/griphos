@@ -18,4 +18,6 @@ The [Rust documentation](https://bsgip.github.io/griphos/griphos/) and [Python d
 
 ## Acknowledgement
 
-If you use this project in your work, please credit [Dan Gordon](https://github.com/dexterurbane) and link to this repository.
+If you use this project in your work, please credit [Dan Gordon](https://github.com/dexterurbane) and link to this repository, e.g.
+
+> Gordon, D. (2027). griphos (Version 0.8.0) [Computer software]. https://github.com/bsgip/griphos
