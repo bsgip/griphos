@@ -1,15 +1,18 @@
 # Builds the Python wheels and sdist when a vX.Y.Z tag is pushed, leaving them as artifacts of the workflow run. Nothing
 # is published from here: scripts/publish.sh downloads the artifacts and publishes them to PyPI (and griphos to
-# crates.io).
+# crates.io). It can also be run manually (workflow_dispatch) on any branch, to test the builds; the tag check and
+# attestation are then skipped.
 #
-# Based on the output of `maturin generate-ci github` (maturin v1.14.1), with these changes: only runs for v* tags, fewer
-# (mainstream) target platforms, a check that the tag matches the package version, and no publishing.
+# Based on the output of `maturin generate-ci github` (maturin v1.14.1), with these changes: only runs for v* tags (or
+# manually), fewer (mainstream) target platforms (e.g. no Intel macOS), a check that the tag matches the package
+# version, and no publishing.
 name: Python wheels
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -103,8 +106,6 @@ jobs:
     strategy:
       matrix:
         platform:
-          - runner: macos-15-intel
-            target: x86_64
           - runner: macos-latest
             target: aarch64
     steps:
@@ -151,6 +152,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Check the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -159,6 +161,7 @@ jobs:
           fi
       - uses: actions/download-artifact@v7
       - name: Generate artifact attestation
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/attest@v4
         with:
           subject-path: 'wheels-*/*'
